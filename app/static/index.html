@@ -96,6 +96,7 @@
   #replying { font-size: 13px; color: var(--muted); margin-bottom: 6px; display: none; }
   #replying button { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
   .composer form { display: flex; gap: 8px; align-items: flex-end; }
+  .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .composer button.primary { height: 42px; flex: none; }
   .composer textarea { resize: none; height: 42px; min-height: 42px; max-height: 152px; overflow-y: hidden; line-height: 1.5; display: block; }
   button.primary { font: inherit; cursor: pointer; background: var(--accent); border: 1px solid var(--accent); color: #fff; border-radius: 9px; padding: 0 18px; font-weight: 600; }
@@ -168,6 +169,9 @@
   .dlg-actions button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 9px; padding: 6px 12px; }
 
   button.voted { border-color: var(--accent) !important; background: var(--accent-soft) !important; color: var(--accent) !important; font-weight: 600; }
+  .jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
+  .jump button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 99px; padding: 3px 10px; }
+  .jump button:hover { border-color: var(--accent); color: var(--accent); }
   /* visitors who are not on the host machine get channels and chat only */
   .app.public, .app.public.collapsed { grid-template-columns: 230px minmax(0, 1fr); }
   .app.public .board, .app.public #panelToggle { display: none !important; }
@@ -372,22 +376,26 @@ function setTab(hood, evals = false) {
   if (hood) loadHood().catch(() => {});
   if (evals) loadEvals().catch(() => {});
 }
-async function loadEvals() {
-  const v = await api("/api/evals");
+let EVALS = null, evalsAll = false;
+let evalsOpen = new Set(JSON.parse(localStorage.getItem("atlanta-evals-open") || '["downvoted"]'));
+async function loadEvals() { EVALS = await api("/api/evals"); renderEvals(); }
+function renderEvals() {
+  const v = EVALS; if (!v) return;
+  const esec = (key, title, summary, body) => `<details class="sec" id="esec-${key}"${evalsOpen.has(key) ? " open" : ""}><summary data-esec="${key}"><h3>${title} <small>· ${summary}</small></h3></summary>${evalsOpen.has(key) ? body : ""}</details>`;
   const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "n/a";
   const rank = (e) => e.judge_id !== null && e.judge_id !== e.matched_id ? 0 : e.human === "wrong" ? 1 : 2;
-  const dis = v.items.filter((e) => rank(e) === 0).length;
+  const dis = v.items.filter((e) => rank(e) === 0).length, shown = Math.max(dis, 5);
+  const scopeOut = v.scope.filter((x) => x.in_scope === 0).length;
   $("evals").innerHTML = `
     <div class="lat"><div><b>${pct(v.agree, v.judged)}</b><span>judge agrees with matcher<br>${v.agree} of ${v.judged} decisions</span></div>
       <div><b>${pct(v.rated_ok, v.rated)}</b><span>correct by human review<br>${v.rated_ok} of ${v.rated} rated</span></div></div>
     <div class="note" style="margin-top:8px">Matcher: ${esc(v.matcher)} decides if a new question means the same as a saved one. Judge: ${esc(v.judge)} makes the same call independently. You have the final say.</div>
-    <h3>Downvoted answers <small>· rejected by residents, ${v.downvoted.length} so far</small></h3>
-    ${v.downvoted.length ? v.downvoted.map((x) => `<div class="ev"><div class="ev-top"><span class="st failed">👎 ${x.down}</span><span class="src">#${esc(x.room)} · ${esc(x.state)}</span></div>
+    <div class="jump"><span>Jump to</span><button data-jump="downvoted">Downvoted · ${v.downvoted.length}</button><button data-jump="match">Match decisions · ${dis} disagree</button><button data-jump="scope">Scope · ${scopeOut} out</button></div>
+    ${esec("downvoted", "Downvoted answers", `${v.downvoted.length} rejected by residents`, v.downvoted.length ? v.downvoted.map((x) => `<div class="ev"><div class="ev-top"><span class="st failed">👎 ${x.down}</span><span class="src">#${esc(x.room)} · ${esc(x.state)}</span></div>
       <div style="margin-top:3px"><b>${esc(x.question || "Answer")}</b></div>
       <ul class="steps">${x.reasons.length ? x.reasons.map((t) => `<li class="error">resident: ${esc(t)}</li>`).join("") : "<li>no reason given</li>"}</ul></div>`).join("")
-      : '<div class="note">No downvotes yet.</div>'}
-    <h3>Match decisions <small>· ${dis} where the judge disagrees, shown first</small></h3>
-    ${v.items.length ? [...v.items].sort((x, y) => rank(x) - rank(y)).map((e) => {
+      : '<div class="note">No downvotes yet.</div>')}
+    ${esec("match", "Match decisions", `${v.items.length} decisions · ${dis} where the judge disagrees, shown first`, v.items.length ? [...v.items].sort((x, y) => rank(x) - rank(y)).slice(0, evalsAll ? 999 : shown).map((e) => {
       const judged = e.judge_id !== null, agree = judged && e.judge_id === e.matched_id;
       return `<div class="ev"><div class="ev-top"><span class="st ${!judged ? "pending" : agree ? "done" : "failed"}">${!judged ? "judging" : agree ? "agree" : "disagree"}</span><span class="src">${esc(e.source)}</span></div>
         <div style="margin-top:3px"><b>${esc(e.question)}</b></div>
@@ -395,11 +403,10 @@ async function loadEvals() {
         ${judged ? `<li class="${agree ? "" : "error"}">judge: ${e.judge_id ? `same as "${esc(e.judge_question)}"` : "no match"}. ${esc(e.judge_reason || "")}</li>` : e.judge_reason ? `<li class="error">${esc(e.judge_reason)}</li>` : ""}</ul>
         ${ON_HOST ? `<div class="tools" style="opacity:1"><button data-rate="${e.id}" data-ok="true"${e.human === "ok" ? ' style="border-color:var(--good);color:var(--good);background:var(--good-soft);font-weight:600" aria-pressed="true"' : ""}>${e.human === "ok" ? "✓ Marked right" : "Matcher was right"}</button><button data-rate="${e.id}" data-ok="false"${e.human === "wrong" ? ' style="border-color:var(--warn);color:var(--warn);background:var(--warn-soft);font-weight:600" aria-pressed="true"' : ""}>${e.human === "wrong" ? "✓ Marked wrong" : "Matcher was wrong"}</button></div>`
           : `<div class="note" style="margin-top:4px">${e.human ? `Reviewed: matcher was ${e.human === "ok" ? "right" : "wrong"}. ` : ""}Rating is admin only. Open the app on the host machine to rate.</div>`}</div>`;
-    }).join("") : '<div class="note">No decisions yet. Each question to @tlanta adds one.</div>'}
-    <h3>Scope <small>· does the answer address what was asked, for this place and time? ${pct(v.scope_ok, v.scope_judged)} in scope</small></h3>
-    ${v.scope.length ? [...v.scope].sort((x, y) => (x.in_scope === 0 ? 0 : 1) - (y.in_scope === 0 ? 0 : 1)).map((s) => `<div class="ev"><div class="ev-top"><span class="st ${s.in_scope === null ? "pending" : s.in_scope ? "done" : "failed"}">${s.in_scope === null ? "judging" : s.in_scope ? "in scope" : "out of scope"}</span></div>
+    }).join("") + (v.items.length > shown ? `<button class="toggle" data-evals-all="1" style="margin:8px 0 0">${evalsAll ? "Show fewer" : `Show all ${v.items.length}`}</button>` : "") : '<div class="note">No decisions yet. Each question to @tlanta adds one.</div>')}
+    ${esec("scope", "Scope", `${pct(v.scope_ok, v.scope_judged)} of answers address what was asked, for this place and time`, v.scope.length ? [...v.scope].sort((x, y) => (x.in_scope === 0 ? 0 : 1) - (y.in_scope === 0 ? 0 : 1)).map((s) => `<div class="ev"><div class="ev-top"><span class="st ${s.in_scope === null ? "pending" : s.in_scope ? "done" : "failed"}">${s.in_scope === null ? "judging" : s.in_scope ? "in scope" : "out of scope"}</span></div>
       <div style="margin-top:3px"><b>${esc(s.question)}</b></div>${s.reason ? `<ul class="steps"><li class="${s.in_scope ? "" : "error"}">judge: ${esc(s.reason)}</li></ul>` : ""}</div>`).join("")
-      : '<div class="note">No web answers judged yet.</div>'}`;
+      : '<div class="note">No web answers judged yet.</div>')}`;
 }
 const hms = (s) => s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -514,6 +521,15 @@ $("askForm")?.addEventListener("submit", async (e) => {
 });
 
 document.addEventListener("click", async (e) => {
+  const es = e.target.closest("summary[data-esec]"), jump = e.target.closest("[data-jump]");
+  if (es || jump) {
+    e.preventDefault(); const k = es ? es.dataset.esec : jump.dataset.jump;
+    if (jump) evalsOpen.add(k); else evalsOpen.has(k) ? evalsOpen.delete(k) : evalsOpen.add(k);
+    localStorage.setItem("atlanta-evals-open", JSON.stringify([...evalsOpen])); renderEvals();
+    if (jump) document.getElementById("esec-" + k).scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  if (e.target.closest("[data-evals-all]")) { evalsAll = !evalsAll; renderEvals(); return; }
   const sm = e.target.closest("summary[data-sec]");
   if (sm) { e.preventDefault(); const k = sm.dataset.sec; hoodOpen.has(k) ? hoodOpen.delete(k) : hoodOpen.add(k); localStorage.setItem("atlanta-hood-open", JSON.stringify([...hoodOpen])); renderHood(); return; }
   const head = e.target.closest(".topic-head");
