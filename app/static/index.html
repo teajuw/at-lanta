@@ -189,6 +189,10 @@
     #messages { padding: 10px 12px; -webkit-overflow-scrolling: touch; }
     .composer { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--bg); }
     .composer textarea, .composer input { font-size: 16px; }
+    .composer textarea { height: 44px; min-height: 44px; padding: 9px 12px; border-radius: 12px; }
+    .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .composer button.primary { height: 44px; border-radius: 12px; }
+    .composer form { align-items: flex-end; }
     .hint { display: none; }
     .board { display: block; position: fixed; inset: 53px 0 0 0; height: auto; z-index: 20; background: var(--bg); border-left: 0; padding: 10px 12px 24px; }
     .app.collapsed .board { display: none; }
@@ -215,7 +219,7 @@
     <div class="composer">
       <div id="replying"></div>
       <form id="form">
-        <textarea id="body" rows="1" placeholder="Message the channel, or mention @tlanta"></textarea>
+        <textarea id="body" name="chat-message" rows="1" placeholder="Ask @tlanta or chat…" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" data-form-type="other"></textarea>
         <button class="primary">Send</button>
       </form>
       <div class="hint">Everyone in the room sees every message. Type <code id="insertMention">@tlanta</code> to ask the agent. Its answers are saved and reused across the city.</div>
@@ -270,7 +274,7 @@ async function loadRooms() {
     <div class="room${r.id === room ? " active" : ""}" data-room="${r.id}"><b># ${esc(r.name.toLowerCase().replace(/ /g, "-"))}</b><small>${esc(r.about)}</small></div>`).join("");
   $("roomSelect").innerHTML = ROOMS.map((r) => `<option value="${r.id}"${r.id === room ? " selected" : ""}># ${esc(r.name.toLowerCase().replace(/ /g, "-"))}</option>`).join("");
   const cur = ROOMS.find((r) => r.id === room);
-  $("body").placeholder = `Message #${cur.name.toLowerCase().replace(/ /g, "-")}, or mention @tlanta`;
+  $("body").placeholder = MOBILE.matches ? "Ask @tlanta or chat…" : `Message #${cur.name.toLowerCase().replace(/ /g, "-")}, or mention @tlanta`;
   $("roomName").textContent = "# " + cur.name.toLowerCase().replace(/ /g, "-"); $("roomAbout").textContent = cur.about;
 }
 
