@@ -243,7 +243,7 @@ def room_messages(room: str, limit: int = 150):
 # ---------- guards for visitors who are not on this machine (for example through a public tunnel) ----------
 
 ADMIN_POSTS = re.compile(r"^/api/(monitor/run|digest/run|watchers/run|search|ask|clusters/\d+/simulate-change|evals/\d+/rate)$")
-ASKS_PER_IP, ASKS_WINDOW, ASKS_GLOBAL_PER_HOUR, POSTS_PER_MINUTE = 5, 600, 120, 12
+ASKS_PER_IP, ASKS_WINDOW, ASKS_GLOBAL_PER_HOUR, POSTS_PER_MINUTE = 10, 600, 120, 20
 _asks: dict[str, list[float]] = {}
 _posts: dict[str, list[float]] = {}
 
