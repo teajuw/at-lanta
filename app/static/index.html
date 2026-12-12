@@ -183,6 +183,16 @@
   body.demo #demoToggle { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
   #demoToggle:not([hidden]) + #panelToggle { margin-left: 6px; }
   @media (max-width: 768px) { #demoToggle { display: none; } }
+  /* the Evals tab as its own full page, on the host machine only: /evals or /?evals */
+  body.evals-page .rail, body.evals-page .chat, body.evals-page .tabs, body.evals-page #boardWrap, body.evals-page #hood { display: none !important; }
+  body.evals-page .app, body.evals-page .app.collapsed { grid-template-columns: minmax(0, 1fr); }
+  body.evals-page .board { display: block !important; border: 0; padding: 22px max(24px, calc((100vw - 1040px) / 2)) 48px; }
+  body.evals-page #evals { display: block !important; font-size: 15px; }
+  body.evals-page #evals .lat b { font-size: 34px; }
+  #evalsHead { display: none; }
+  body.evals-page #evalsHead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
+  #evalsHead h1 { font-size: 30px; letter-spacing: -0.02em; margin: 0; } #evalsHead h1 span { color: var(--accent); }
+  #evalsHead a { margin-left: auto; color: var(--muted); font-size: 14px; }
   .jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
   .jump button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 99px; padding: 3px 10px; }
   .jump button:hover { border-color: var(--accent); color: var(--accent); }
@@ -265,6 +275,7 @@
 
   <aside class="board">
     <div class="tabs"><button id="tabBoard" class="on">Trending</button><button id="tabHood">Under the hood</button><button id="tabEvals">Evals</button></div>
+    <div id="evalsHead"><h1><span>@</span>tlanta evals</h1><span class="note">Host machine only</span><a href="/">Back to the chat</a></div>
     <div id="hood" class="hood" style="display:none"></div>
     <div id="evals" class="hood" style="display:none"></div>
     <div id="boardWrap">
@@ -377,6 +388,7 @@ const VOTER = localStorage.getItem("atlanta-voter") || (() => { const v = (crypt
 // the side panel, ratings and run-now are for the host machine; add ?visitor to preview what everyone else sees
 const ON_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !/[?&]visitor/.test(location.search);
 if (!ON_HOST) document.querySelector(".app").classList.add("public");
+const EVALS_PAGE = ON_HOST && (location.pathname === "/evals" || /[?&]evals\b/.test(location.search));
 // demo mode: one switch on the host machine that makes everything larger
 if (ON_HOST) {
   const dt = $("demoToggle"); dt.hidden = false;
@@ -632,6 +644,7 @@ document.addEventListener("click", async (e) => {
   $("tabEvals").addEventListener("click", () => setTab(false, true));
   setInterval(() => { if (evalsOn) loadEvals().catch(() => {}); }, 3000);
   setTab(hoodOn);
+  if (EVALS_PAGE) { const keep = localStorage.getItem("atlanta-hood"); document.body.classList.add("evals-page"); setTab(false, true); localStorage.setItem("atlanta-hood", keep || "0"); }
   let panelOpen = !MOBILE.matches && (hoodOn && /[?&]hood/.test(location.search) || localStorage.getItem("atlanta-panel") === "1");
   const applyPanel = () => { document.querySelector(".app").classList.toggle("collapsed", !panelOpen); $("panelToggle").textContent = MOBILE.matches ? (panelOpen ? "Back to chat" : "Trending") : panelOpen ? "Hide panel" : "Show panel"; };
   $("panelToggle").addEventListener("click", () => { panelOpen = !panelOpen; localStorage.setItem("atlanta-panel", panelOpen ? "1" : "0"); applyPanel(); });

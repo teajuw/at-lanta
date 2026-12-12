@@ -245,6 +245,7 @@ def room_messages(room: str, limit: int = 150, voter: str = ""):
 # ---------- guards for visitors who are not on this machine (for example through a public tunnel) ----------
 
 ADMIN_POSTS = re.compile(r"^/api/(monitor/run|digest/run|watchers/run|search|ask|clusters/\d+/simulate-change|evals/\d+/rate)$")
+ADMIN_GETS = re.compile(r"^/(evals|api/evals|api/hood)$")  # the evals page and the data behind the admin panel
 ASKS_PER_IP, ASKS_WINDOW, ASKS_GLOBAL_PER_HOUR, POSTS_PER_MINUTE = 10, 600, 120, 20
 _asks: dict[str, list[float]] = {}
 _posts: dict[str, list[float]] = {}
@@ -271,6 +272,8 @@ def _allow(log: dict[str, list[float]], key: str, limit: int, window: float) -> 
 @app.middleware("http")
 async def outside_guard(request: Request, call_next):
     if request.method != "GET" and ADMIN_POSTS.match(request.url.path) and visitor_ip(request):
+        return JSONResponse({"detail": "Only available on the host machine."}, status_code=403)
+    if request.method == "GET" and ADMIN_GETS.match(request.url.path) and visitor_ip(request):
         return JSONResponse({"detail": "Only available on the host machine."}, status_code=403)
     return await call_next(request)
 
@@ -457,6 +460,12 @@ def watcher_run(body: Watch):
 
 @app.get("/")
 def index():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/evals")
+def evals_page():
+    """The Evals tab as a full page. The guard above refuses it to anyone who is not on the host machine."""
     return FileResponse(STATIC / "index.html")
 
 
