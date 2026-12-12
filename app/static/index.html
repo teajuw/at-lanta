@@ -172,6 +172,19 @@
   .jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
   .jump button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 99px; padding: 3px 10px; }
   .jump button:hover { border-color: var(--accent); color: var(--accent); }
+  /* demo home screen, shown only at /?home */
+  #home { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 18px; padding: 24px; text-align: center; transition: opacity .35s; }
+  #home[hidden] { display: none; }
+  #home.leaving { opacity: 0; }
+  .home-mark { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; position: absolute; top: 22px; left: 26px; }
+  .home-mark span, #home h1 span { color: var(--accent); }
+  #home h1 { font-size: clamp(44px, 9vw, 112px); line-height: 1.02; letter-spacing: -0.045em; margin: 0; font-weight: 800; }
+  #home p { font-size: clamp(16px, 2.2vw, 22px); color: var(--muted); margin: 0; max-width: 34em; }
+  #homeGo { font: inherit; font-size: clamp(16px, 2vw, 20px); font-weight: 600; cursor: pointer; margin-top: 14px; background: var(--accent); color: #fff;
+            border: 0; border-radius: 14px; padding: 14px 30px; }
+  #homeGo:hover { filter: brightness(1.08); }
+  #homeGo:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   /* visitors who are not on the host machine get channels and chat only */
   .app.public, .app.public.collapsed { grid-template-columns: 230px minmax(0, 1fr); }
   .app.public .board, .app.public #panelToggle { display: none !important; }
@@ -205,6 +218,12 @@
 </style>
 </head>
 <body>
+<div id="home" hidden>
+  <div class="home-mark"><span>@</span>tlanta</div>
+  <h1>Just say <span>@tlanta</span></h1>
+  <p>One shared agent for the whole city. Ask once, and the answer is saved for every neighbor.</p>
+  <button id="homeGo" type="button">Open the city chat</button>
+</div>
 <div class="app">
   <aside class="rail">
     <div class="logo"><span>@</span>tlanta</div>
@@ -343,6 +362,14 @@ const VOTER = localStorage.getItem("atlanta-voter") || (() => { const v = (crypt
 // the side panel, ratings and run-now are for the host machine; add ?visitor to preview what everyone else sees
 const ON_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !/[?&]visitor/.test(location.search);
 if (!ON_HOST) document.querySelector(".app").classList.add("public");
+if (/[?&]home\b/.test(location.search)) {
+  const home = $("home"); home.hidden = false; $("homeGo").focus();
+  $("homeGo").addEventListener("click", () => {
+    home.classList.add("leaving"); setTimeout(() => { home.hidden = true; }, 350);
+    const q = location.search.replace(/[?&]home\b=?[^&]*/, "").replace(/^&/, "?");
+    history.replaceState(null, "", location.pathname + q + location.hash);
+  });
+}
 const MOBILE = matchMedia("(max-width: 768px)");
 let boardAll = false;
 async function loadBoard() {
