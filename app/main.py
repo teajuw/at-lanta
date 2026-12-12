@@ -1,0 +1,204 @@
+"""Communal city agent: web app. Run with `uv run uvicorn app.main:app --reload`."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+from dotenv import find_dotenv, load_dotenv
+
+load_dotenv(find_dotenv(usecwd=True))
+
+from fastapi import FastAPI, HTTPException  # noqa: E402
+from fastapi.responses import FileResponse, StreamingResponse  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
+
+from . import agent, db  # noqa: E402
+
+app = FastAPI(title="Communal city agent")
+db.init()
+STATIC = Path(__file__).parent / "static"
+
+
+class Ask(BaseModel):
+    question: str
+    force: bool = False  # skip reuse and answer fresh
+
+
+def _explain(exc: Exception) -> str:
+    text = str(exc)
+    name = type(exc).__name__
+    if "AuthenticationError" in name or "InvalidAPIKey" in name or "MissingAPIKey" in name:
+        return "An API key is missing or was rejected. Check ANTHROPIC_API_KEY and TAVILY_API_KEY in .env."
+    if "credit balance" in text.lower() or "UsageLimit" in name:
+        return "The API account is out of credits."
+    return f"{name}: {text[:300]}"
+
+
+def _baseline(cluster_id: int) -> None:
+    try:
+        agent.check_sources(cluster_id)
+    except Exception:
+        pass  # the baseline is retried on the next monitor run
+
+
+def _ask_events(question: str, force: bool):
+    yield {"type": "status", "text": "Checking what the community already asked…"}
+    t = agent.triage(question)
+    match = db.row("SELECT * FROM clusters WHERE id=?", (t["match_id"],)) if t["match_id"] else None
+
+    if match and not match["stale"] and not force:
+        db.execute("UPDATE clusters SET ask_count=ask_count+1 WHERE id=?", (match["id"],))
+        db.log_ask(match["id"], question, reused=True)
+        yield {"type": "done", "reused": True, "cluster": db.cluster_detail(match["id"])}
+        return
+
+    if match:
+        yield {"type": "status", "text": "A saved answer exists but needs a refresh. Searching again…"}
+    else:
+        yield {"type": "status", "text": "New question. Searching the web…"}
+
+    result = None
+    for event in agent.answer(match["question"] if match else question):
+        if event["type"] == "tool":
+            yield event
+        else:
+            result = event
+
+    if not result["ok"] or not t["shareable"]:
+        db.log_ask(None, question if t["shareable"] else "(private question, not saved)", reused=False)
+        yield {
+            "type": "done",
+            "reused": False,
+            "saved": False,
+            "cluster": {"question": question, "answer": result["answer"], "sources": result["sources"],
+                        "entities": [], "variants": [], "ask_count": 1, "topic": t["topic"], "stale": 0},
+        }
+        return
+
+    cluster_id = db.save_answer(
+        match["id"] if match else None, question, match["topic"] if match else t["topic"],
+        match["track"] if match else t["track"], result["answer"], result["sources"],
+    )
+    db.log_ask(cluster_id, question, reused=False)
+    yield {"type": "answer", "cluster": db.cluster_detail(cluster_id)}
+
+    yield {"type": "status", "text": "Linking the people, agencies and businesses involved…"}
+    try:
+        db.link_entities(cluster_id, agent.extract_entities(question, result["answer"]))
+    except Exception:
+        pass  # the answer is already saved; entities are a bonus
+    threading.Thread(target=_baseline, args=(cluster_id,), daemon=True).start()
+    yield {"type": "done", "reused": False, "saved": True, "refreshed": bool(match), "cluster": db.cluster_detail(cluster_id)}
+
+
+@app.post("/api/ask")
+def ask(body: Ask):
+    question = body.question.strip()
+    if not question:
+        raise HTTPException(400, "Ask a question.")
+
+    def stream():
+        try:
+            for event in _ask_events(question, body.force):
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        except Exception as exc:
+            yield json.dumps({"type": "error", "text": _explain(exc)}) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+
+@app.get("/api/board")
+def board():
+    clusters = db.rows(
+        "SELECT id, question, topic, track, ask_count, stale, version, updated_at FROM clusters ORDER BY ask_count DESC, updated_at DESC"
+    )
+    topics: dict[str, dict] = {}
+    for c in clusters:
+        t = topics.setdefault(c["topic"], {"topic": c["topic"], "track": c["track"], "asks": 0, "stale": 0, "questions": []})
+        t["asks"] += c["ask_count"]
+        t["stale"] += c["stale"]
+        t["questions"].append(c)
+    stats = db.row("SELECT COUNT(*) asks, COALESCE(SUM(reused),0) reused FROM asks")
+    return {
+        "city": agent.CITY,
+        "topics": sorted(topics.values(), key=lambda t: -t["asks"]),
+        "stats": {"asks": stats["asks"], "reused": stats["reused"], "answers": len(clusters),
+                  "stale": sum(c["stale"] for c in clusters)},
+    }
+
+
+@app.get("/api/clusters/{cluster_id}")
+def cluster(cluster_id: int):
+    found = db.cluster_detail(cluster_id)
+    if not found:
+        raise HTTPException(404, "No such answer.")
+    return found
+
+
+@app.get("/api/entities")
+def entities():
+    return db.rows(
+        "SELECT e.id, e.name, e.type, COUNT(ce.cluster_id) answers, COALESCE(SUM(c.ask_count),0) asks "
+        "FROM entities e JOIN cluster_entities ce ON ce.entity_id=e.id JOIN clusters c ON c.id=ce.cluster_id "
+        "GROUP BY e.id ORDER BY answers DESC, asks DESC LIMIT 40"
+    )
+
+
+@app.get("/api/entities/{entity_id}")
+def entity(entity_id: int):
+    e = db.row("SELECT * FROM entities WHERE id=?", (entity_id,))
+    if not e:
+        raise HTTPException(404, "No such entity.")
+    if not e["profile"]:
+        try:
+            p = agent.entity_profile(e["name"])
+            db.execute(
+                "UPDATE entities SET profile=?, profile_sources=?, profiled_at=? WHERE id=?",
+                (p["profile"], json.dumps(p["sources"]), db.now(), entity_id),
+            )
+            e["profile"], e["profile_sources"] = p["profile"], json.dumps(p["sources"])
+        except Exception as exc:
+            e["profile"] = f"Profile unavailable. {_explain(exc)}"
+    e["sources"] = json.loads(e.pop("profile_sources") or "[]")
+    e["questions"] = db.rows(
+        "SELECT c.id, c.question, c.topic, c.ask_count, c.stale FROM clusters c "
+        "JOIN cluster_entities ce ON ce.cluster_id=c.id WHERE ce.entity_id=? ORDER BY c.ask_count DESC",
+        (entity_id,),
+    )
+    return e
+
+
+@app.post("/api/monitor/run")
+def monitor_run(limit: int = 5):
+    """Re-read the sources behind the most asked answers and flag any whose pages changed."""
+    top = db.rows("SELECT id, question FROM clusters WHERE stale=0 ORDER BY ask_count DESC LIMIT ?", (limit,))
+    results = []
+    for c in top:
+        try:
+            results.append({**agent.check_sources(c["id"]), "question": c["question"]})
+        except Exception as exc:
+            results.append({"cluster_id": c["id"], "question": c["question"], "error": _explain(exc)})
+    return {"checked": len(results), "flagged": sum(1 for r in results if r.get("changed")), "results": results}
+
+
+@app.post("/api/clusters/{cluster_id}/simulate-change")
+def simulate_change(cluster_id: int):
+    """Demo helper: pretend a source page changed, so the stale flag and refresh can be shown on demand."""
+    db.execute(
+        "UPDATE clusters SET stale=1, stale_reason='Simulated source change (demo)' WHERE id=?", (cluster_id,)
+    )
+    return db.cluster_detail(cluster_id)
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("app.main:app", host="127.0.0.1", port=int(os.getenv("PORT", "8000")))

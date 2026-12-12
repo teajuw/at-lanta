@@ -1,0 +1,156 @@
+"""SQLite storage: clusters (one saved answer per information need), asks, sources, entities."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+
+DB_PATH = os.getenv("DB_PATH", "communal.db")
+_lock = threading.Lock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS clusters (
+    id INTEGER PRIMARY KEY,
+    question TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    track TEXT NOT NULL DEFAULT 'Other',
+    answer TEXT NOT NULL,
+    ask_count INTEGER NOT NULL DEFAULT 1,
+    version INTEGER NOT NULL DEFAULT 1,
+    stale INTEGER NOT NULL DEFAULT 0,
+    stale_reason TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    checked_at REAL
+);
+CREATE TABLE IF NOT EXISTS asks (
+    id INTEGER PRIMARY KEY,
+    cluster_id INTEGER,
+    question TEXT NOT NULL,
+    reused INTEGER NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY,
+    cluster_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT,
+    content_hash TEXT,
+    checked_at REAL
+);
+CREATE TABLE IF NOT EXISTS entities (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    type TEXT NOT NULL,
+    profile TEXT,
+    profile_sources TEXT,
+    profiled_at REAL
+);
+CREATE TABLE IF NOT EXISTS cluster_entities (
+    cluster_id INTEGER NOT NULL,
+    entity_id INTEGER NOT NULL,
+    PRIMARY KEY (cluster_id, entity_id)
+);
+"""
+
+
+@contextmanager
+def conn():
+    """One connection per operation, serialized by a process lock. Plenty for a demo."""
+    with _lock:
+        c = sqlite3.connect(DB_PATH)
+        c.row_factory = sqlite3.Row
+        try:
+            yield c
+            c.commit()
+        finally:
+            c.close()
+
+
+def init() -> None:
+    with conn() as c:
+        c.executescript(SCHEMA)
+
+
+def rows(sql: str, args: tuple = ()) -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute(sql, args).fetchall()]
+
+
+def row(sql: str, args: tuple = ()) -> dict | None:
+    found = rows(sql, args)
+    return found[0] if found else None
+
+
+def execute(sql: str, args: tuple = ()) -> int:
+    with conn() as c:
+        return c.execute(sql, args).lastrowid
+
+
+def now() -> float:
+    return time.time()
+
+
+def log_ask(cluster_id: int | None, question: str, reused: bool) -> None:
+    execute(
+        "INSERT INTO asks (cluster_id, question, reused, created_at) VALUES (?,?,?,?)",
+        (cluster_id, question, int(reused), now()),
+    )
+
+
+def save_answer(cluster_id: int | None, question: str, topic: str, track: str, answer: str, sources: list[dict]) -> int:
+    """Create a cluster, or replace the answer of an existing one (a refresh). Returns its id."""
+    t = now()
+    with conn() as c:
+        if cluster_id is None:
+            cluster_id = c.execute(
+                "INSERT INTO clusters (question, topic, track, answer, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                (question, topic, track, answer, t, t),
+            ).lastrowid
+        else:
+            c.execute(
+                "UPDATE clusters SET answer=?, version=version+1, stale=0, stale_reason=NULL, "
+                "updated_at=?, checked_at=NULL, ask_count=ask_count+1 WHERE id=?",
+                (answer, t, cluster_id),
+            )
+            c.execute("DELETE FROM sources WHERE cluster_id=?", (cluster_id,))
+        c.executemany(
+            "INSERT INTO sources (cluster_id, url, title) VALUES (?,?,?)",
+            [(cluster_id, s["url"], s.get("title")) for s in sources],
+        )
+    return cluster_id
+
+
+def link_entities(cluster_id: int, entities: list[dict]) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM cluster_entities WHERE cluster_id=?", (cluster_id,))
+        for e in entities:
+            name = e["name"].strip()
+            if not name:
+                continue
+            c.execute("INSERT OR IGNORE INTO entities (name, type) VALUES (?,?)", (name, e["type"]))
+            eid = c.execute("SELECT id FROM entities WHERE name=?", (name,)).fetchone()["id"]
+            c.execute("INSERT OR IGNORE INTO cluster_entities VALUES (?,?)", (cluster_id, eid))
+
+
+def cluster_detail(cluster_id: int) -> dict | None:
+    cl = row("SELECT * FROM clusters WHERE id=?", (cluster_id,))
+    if not cl:
+        return None
+    cl["sources"] = rows("SELECT url, title, checked_at FROM sources WHERE cluster_id=?", (cluster_id,))
+    cl["entities"] = rows(
+        "SELECT e.id, e.name, e.type FROM entities e JOIN cluster_entities ce ON ce.entity_id=e.id "
+        "WHERE ce.cluster_id=? ORDER BY e.name",
+        (cluster_id,),
+    )
+    cl["variants"] = [
+        r["question"]
+        for r in rows(
+            "SELECT question, MAX(created_at) t FROM asks WHERE cluster_id=? GROUP BY question ORDER BY t DESC LIMIT 12",
+            (cluster_id,),
+        )
+    ]
+    return cl
