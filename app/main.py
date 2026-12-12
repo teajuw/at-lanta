@@ -245,7 +245,7 @@ def room_messages(room: str, limit: int = 150, voter: str = ""):
 # ---------- guards for visitors who are not on this machine (for example through a public tunnel) ----------
 
 ADMIN_POSTS = re.compile(r"^/api/(monitor/run|digest/run|watchers/run|search|ask|clusters/\d+/simulate-change|evals/\d+/rate)$")
-ADMIN_GETS = re.compile(r"^/(evals|api/evals|api/hood)$")  # the evals page and the data behind the admin panel
+ADMIN_GETS = re.compile(r"^/(admin|evals|api/evals|api/hood)$")  # the admin page and the data behind its panels
 ASKS_PER_IP, ASKS_WINDOW, ASKS_GLOBAL_PER_HOUR, POSTS_PER_MINUTE = 10, 600, 120, 20
 _asks: dict[str, list[float]] = {}
 _posts: dict[str, list[float]] = {}
@@ -463,9 +463,10 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/admin")
 @app.get("/evals")
-def evals_page():
-    """The Evals tab as a full page. The guard above refuses it to anyone who is not on the host machine."""
+def admin_page():
+    """Trending, Under the hood and Evals as one full page. The guard refuses it to anyone who is not on the host machine."""
     return FileResponse(STATIC / "index.html")
 
 
