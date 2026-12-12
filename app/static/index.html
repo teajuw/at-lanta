@@ -43,7 +43,12 @@
   input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   .chat { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
-  .askbar { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .askbar { display: flex; gap: 8px; margin-bottom: 14px; }
+  .app.collapsed { grid-template-columns: 230px minmax(0, 1fr); }
+  .app.collapsed .board { display: none; }
+  .chat-head { display: flex; align-items: baseline; }
+  .toggle { margin-left: auto; font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 8px; padding: 3px 10px; white-space: nowrap; }
+  .toggle:hover { color: var(--ink); border-color: var(--accent); }
   .askbar input { background: var(--bg); }
   .askbar button { font: inherit; cursor: pointer; background: var(--ink); color: var(--bg); border: 0; border-radius: 9px; padding: 0 16px; font-weight: 600; white-space: nowrap; }
   .res { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; margin-top: 6px; cursor: pointer; background: var(--bg); }
@@ -169,16 +174,12 @@
   </aside>
 
   <section class="chat">
-    <form class="askbar" id="askForm">
-      <input id="askQ" placeholder="Ask across every channel. Checks what the city already knows before any web search." autocomplete="off">
-      <button id="askGo">Ask</button>
-    </form>
-    <div class="chat-head"><b id="roomName"></b><span id="roomAbout"></span></div>
+    <div class="chat-head"><b id="roomName"></b><span id="roomAbout"></span><button id="panelToggle" class="toggle">Show panel</button></div>
     <div id="messages"></div>
     <div class="composer">
       <div id="replying"></div>
       <form id="form">
-        <textarea id="body" placeholder="Message the room. Mention @tlanta to ask the agent."></textarea>
+        <textarea id="body" placeholder="Message the room. Mention @tlanta, or reply to one of its answers, to ask the agent."></textarea>
         <button class="primary">Send</button>
       </form>
       <div class="hint">Everyone in the room sees every message. Type <code id="insertMention">@tlanta</code> to ask the agent. Its answers are saved and reused across the city.</div>
@@ -190,6 +191,10 @@
     <div id="hood" class="hood" style="display:none"></div>
     <div id="evals" class="hood" style="display:none"></div>
     <div id="boardWrap">
+    <form class="askbar" id="askForm">
+      <input id="askQ" placeholder="Search what the city already knows" autocomplete="off">
+      <button id="askGo">Search</button>
+    </form>
     <h2>What <span id="city">Atlanta</span> is asking <span style="color:var(--accent)">@tlanta</span></h2>
     <div class="note">Built from the questions in every room.</div>
     <div class="stats">
@@ -321,6 +326,10 @@ async function loadEvals() {
     <div class="lat"><div><b>${pct(v.agree, v.judged)}</b><span>judge agrees with matcher<br>${v.agree} of ${v.judged} decisions</span></div>
       <div><b>${pct(v.rated_ok, v.rated)}</b><span>correct by human review<br>${v.rated_ok} of ${v.rated} rated</span></div></div>
     <div class="note" style="margin-top:8px">Matcher: ${esc(v.matcher)} decides if a new question means the same as a saved one. Judge: ${esc(v.judge)} makes the same call independently. You have the final say.</div>
+    <h3>Scope <small>· does the answer address what was asked, for this place and time? ${pct(v.scope_ok, v.scope_judged)} in scope</small></h3>
+    ${v.scope.length ? v.scope.map((s) => `<div class="ev"><div class="ev-top"><span class="st ${s.in_scope === null ? "pending" : s.in_scope ? "done" : "failed"}">${s.in_scope === null ? "judging" : s.in_scope ? "in scope" : "out of scope"}</span></div>
+      <div style="margin-top:3px"><b>${esc(s.question)}</b></div>${s.reason ? `<ul class="steps"><li class="${s.in_scope ? "" : "error"}">judge: ${esc(s.reason)}</li></ul>` : ""}</div>`).join("")
+      : '<div class="note">No web answers judged yet.</div>'}
     <h3>Match decisions</h3>
     ${v.items.length ? v.items.map((e) => {
       const judged = e.judge_id !== null, agree = judged && e.judge_id === e.matched_id;
@@ -426,7 +435,7 @@ $("askForm").addEventListener("submit", async (e) => {
       ${none ? `<p class="note">Nothing in the channels or saved answers covers this yet. The next step is the expensive path: @tlanta searches the web with ${esc(r.web_model)} and Tavily, answers in #${esc(room)}, and saves it for everyone.</p>` : ""}`;
     if (!$("dlg").open) $("dlg").showModal(); $("askQ").value = "";
   } catch (err) { alert(err.message); }
-  $("askGo").disabled = false; $("askGo").textContent = "Ask";
+  $("askGo").disabled = false; $("askGo").textContent = "Search";
 });
 
 document.addEventListener("click", async (e) => {
@@ -468,6 +477,10 @@ document.addEventListener("click", async (e) => {
   $("tabEvals").addEventListener("click", () => setTab(false, true));
   setInterval(() => { if (evalsOn) loadEvals().catch(() => {}); }, 3000);
   setTab(hoodOn);
+  let panelOpen = hoodOn && /[?&]hood/.test(location.search) || localStorage.getItem("atlanta-panel") === "1";
+  const applyPanel = () => { document.querySelector(".app").classList.toggle("collapsed", !panelOpen); $("panelToggle").textContent = panelOpen ? "Hide panel" : "Show panel"; };
+  $("panelToggle").addEventListener("click", () => { panelOpen = !panelOpen; localStorage.setItem("atlanta-panel", panelOpen ? "1" : "0"); applyPanel(); });
+  applyPanel();
   setInterval(() => { if (hoodOn && !document.querySelector("#hood button:disabled")) loadHood().catch(() => {}); }, 1000);
 })();
 </script>

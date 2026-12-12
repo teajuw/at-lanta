@@ -96,6 +96,14 @@ CREATE TABLE IF NOT EXISTS match_evals (
     human TEXT,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS answer_evals (
+    id INTEGER PRIMARY KEY,
+    cluster_id INTEGER,
+    question TEXT NOT NULL,
+    in_scope INTEGER,
+    reason TEXT,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cluster_entities (
     cluster_id INTEGER NOT NULL,
     entity_id INTEGER NOT NULL,

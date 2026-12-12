@@ -242,7 +242,8 @@ def post_message(room: str, body: Post):
         raise HTTPException(400, "That name is taken by the agent.")
     mid = db.post_message(room, author, text, body.reply_to)
     # a mention, or a reply to one of @tlanta's messages that mentions it, goes to the agent's inbox
-    if worker.MENTION.search(text):
+    parent = db.row("SELECT is_agent FROM messages WHERE id=?", (body.reply_to,)) if body.reply_to else None
+    if worker.MENTION.search(text) or (parent and parent["is_agent"]):
         worker.enqueue(mid, room)
     return {"id": mid}
 
@@ -323,7 +324,10 @@ def evals():
     items = db.rows("SELECT * FROM match_evals ORDER BY id DESC LIMIT 60")
     judged = [e for e in items if e["judge_id"] is not None]
     rated = [e for e in items if e["human"]]
+    scope = db.rows("SELECT * FROM answer_evals ORDER BY id DESC LIMIT 40")
+    sj = [s for s in scope if s["in_scope"] is not None]
     return {
+        "scope": scope, "scope_judged": len(sj), "scope_ok": sum(s["in_scope"] for s in sj),
         "items": items,
         "judged": len(judged),
         "agree": sum(1 for e in judged if e["judge_id"] == e["matched_id"]),

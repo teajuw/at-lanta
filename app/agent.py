@@ -179,6 +179,32 @@ JUDGE_SCHEMA = {
 }
 
 
+SCOPE_SCHEMA = {
+    "type": "object",
+    "properties": {"in_scope": {"type": "boolean"}, "reason": {"type": "string", "description": "one short sentence"}},
+    "required": ["in_scope", "reason"],
+    "additionalProperties": False,
+}
+
+
+def judge_scope(question: str, answer_text: str) -> dict:
+    """LLM as judge: does the answer address what was asked, for the right place and time?"""
+    response = _create(
+        model=MODEL,
+        max_tokens=2000,
+        system=(
+            f"Today is {time.strftime('%Y-%m-%d')}. You are judging an answer from a {CITY} city agent. "
+            "in_scope is true only if the answer addresses the question that was asked, for the right place "
+            "and time. It is false if the answer drifts to another city, year, event or a neighboring "
+            "question, or pads with unrelated material. An honest 'I could not find this' that stays on "
+            "the asked subject is in scope. Give one short sentence of reason."
+        ),
+        messages=[{"role": "user", "content": f"Question: {question}\n\nAnswer:\n{answer_text[:6000]}"}],
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCOPE_SCHEMA}},
+    )
+    return json.loads(next(b.text for b in response.content if b.type == "text"))
+
+
 def judge_match(question: str, saved: list[dict]) -> dict:
     """LLM as judge: the larger model makes the same matching decision independently."""
     response = _create(
@@ -306,7 +332,7 @@ def _run_tool(name: str, args: dict, seen: dict[str, str]) -> dict:
     return {"error": f"Unknown tool: {name}"}
 
 
-def answer(question: str, max_turns: int = 6) -> Iterator[dict]:
+def answer(question: str, max_turns: int = 8) -> Iterator[dict]:
     """Yield {"type": "tool", ...} events as Claude searches, then one {"type": "answer", ...}."""
     system = (
         f"Today is {time.strftime('%Y-%m-%d')}. You are @tlanta, the communal city agent for {CITY}: a public "
@@ -314,7 +340,13 @@ def answer(question: str, max_turns: int = 6) -> Iterator[dict]:
         "resident who asks the same question. Keep it tight enough to read in a chat: a few short "
         "paragraphs or a short list. "
         f"Assume questions are about {CITY} unless they say otherwise. Always run at least one tavily_search "
-        "before answering, and never answer from memory alone. Use the search tools to find current, "
+        "before answering, and never answer from memory alone. Work for it: if the first search does not "
+        "answer the question, try at least two more differently worded searches (for example the official "
+        "site or organizer, a date-specific query, a local news query) and read the most promising page "
+        "with tavily_extract before concluding. Answer exactly what was asked, for this place and this "
+        "date. Never substitute a different city, year, event or a neighboring question. If you still "
+        "cannot find it, say plainly what you could not find, give the closest verified facts for the "
+        "right place and date, and name the best official place to check. Use the search tools to find current, "
         "official or well-sourced information, then answer directly in short Markdown that any resident "
         "could reuse. Lead with the answer. Cite the source URL for every fact as a Markdown link. "
         "Do not address or mention the individual asker."

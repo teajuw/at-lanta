@@ -56,6 +56,20 @@ def record_eval(source: str, question: str, matched_id: int, saved: list[dict]) 
     threading.Thread(target=run, daemon=True).start()
 
 
+def record_scope(cluster_id: int, question: str, answer_text: str) -> None:
+    eid = db.execute("INSERT INTO answer_evals (cluster_id, question, created_at) VALUES (?,?,?)",
+                     (cluster_id, question, db.now()))
+
+    def run():
+        try:
+            j = agent.judge_scope(question, answer_text)
+            db.execute("UPDATE answer_evals SET in_scope=?, reason=? WHERE id=?", (int(j["in_scope"]), j["reason"][:400], eid))
+        except Exception as exc:
+            db.execute("UPDATE answer_evals SET reason=? WHERE id=?", (f"Judge failed: {type(exc).__name__}", eid))
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def _context(room: str, before_id: int, limit: int = 12) -> str:
     recent = db.rows(
         "SELECT author, body FROM messages WHERE room=? AND id<? AND pending=0 ORDER BY id DESC LIMIT ?",
@@ -80,6 +94,15 @@ def handle(event: dict) -> None:
     try:
         text = MENTION.sub("", msg["body"]).strip() or msg["body"]
         context = _context(room, msg["id"])
+        if msg["reply_to"]:  # a reply continues the thread: include the messages being replied to in full
+            chain, cur = [], msg["reply_to"]
+            while cur and len(chain) < 4:
+                parent = db.row("SELECT id, author, body, reply_to FROM messages WHERE id=?", (cur,))
+                if not parent:
+                    break
+                chain.append(f"{parent['author']}: {parent['body'][:3000]}")
+                cur = parent["reply_to"]
+            context += "\n\nThread this message replies to (oldest first):\n" + "\n".join(reversed(chain))
         step(event, "triage", "Reading the room and comparing with saved answers")
         t = agent.triage(text, context)
 
@@ -125,6 +148,7 @@ def handle(event: dict) -> None:
         c = db.cluster_detail(cid)
         step(event, "saved", f"Answer saved for the city under \"{c['topic']}\" with {len(c['sources'])} sources")
         db.timing("web", time.time() - started)
+        record_scope(cid, question, result["answer"])
         _finish(reply_id, c["answer"], {"kind": "refreshed" if match else "new", "cluster_id": cid,
                                         "ask_count": c["ask_count"], "question": c["question"],
                                         "topic": c["topic"], "sources": c["sources"],
