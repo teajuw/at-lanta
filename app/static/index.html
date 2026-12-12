@@ -96,6 +96,12 @@
   #replying { font-size: 13px; color: var(--muted); margin-bottom: 6px; display: none; }
   #replying button { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
   .composer form { display: flex; gap: 8px; align-items: flex-end; }
+  .composer { position: relative; }
+  #suggest { position: absolute; left: 20px; bottom: calc(100% + 6px); z-index: 5; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 12px;
+             background: var(--card, #fff); border: 1px solid var(--accent); box-shadow: 0 6px 20px rgba(0,0,0,.12); font-size: 15px; cursor: pointer; }
+  #suggest[hidden] { display: none; }
+  #suggest b { color: var(--accent); } #suggest span { color: var(--muted); font-size: 13px; } #suggest kbd { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+  @media (max-width: 768px) { #suggest { left: 10px; padding: 11px 16px; font-size: 16px; } #suggest kbd { display: none; } }
   .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .composer button.primary { height: 42px; flex: none; }
   .composer textarea { resize: none; height: 42px; min-height: 42px; max-height: 152px; overflow-y: hidden; line-height: 1.5; display: block; }
@@ -267,6 +273,7 @@
     <div id="messages"></div>
     <div class="composer">
       <div id="replying"></div>
+      <button id="suggest" type="button" hidden><b>@tlanta</b><span>the city's shared agent</span><kbd>tap or Tab</kbd></button>
       <form id="form">
         <textarea id="body" name="chat-message" rows="1" placeholder="Ask @tlanta or chat…" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" data-form-type="other"></textarea>
         <button class="primary">Send</button>
@@ -530,11 +537,13 @@ function setReply(id) {
 }
 
 async function send() {
-  const text = $("body").value.trim();
+  const text = fixMentions($("body").value.trim());
   if (!text) return;
-  let name = $("name").value.trim();
+  hideSuggest();
+  let name = $("name").value.trim() || localStorage.getItem("atlanta-name") || "";
   if (!name && MOBILE.matches) name = (prompt("Pick a display name for the chat") || "").trim().slice(0, 40);
-  if (!name) { name = "Neighbor " + Math.floor(100 + Math.random() * 900); $("name").value = name; localStorage.setItem("atlanta-name", name); }
+  if (!name) name = "Neighbor " + Math.floor(100 + Math.random() * 900);
+  $("name").value = name; localStorage.setItem("atlanta-name", name);  // asked once, then remembered
   $("body").value = ""; growBody();
   try {
     await api(`/api/rooms/${room}/messages`, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -544,6 +553,38 @@ async function send() {
   } catch (e) { $("body").value = text; growBody(); alert(e.message); }
 }
 
+// a misspelled mention such as @atlanta, @tlana or @tlatna still reaches the agent
+function near(a, b) {  // edit distance, counting a swap of two neighbors as one
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+const isMention = (w) => { w = w.toLowerCase(); return w.length >= 4 && (near(w, "tlanta") <= 2 || near(w, "atlanta") <= 1); };
+const fixMentions = (t) => t.replace(/(^|[^\w@])@([A-Za-z]+)/g, (m, pre, w) => isMention(w) ? pre + "@tlanta" : m);
+// typing @ offers @tlanta to tap (or Tab / Enter) instead of spelling it out
+function atToken() {
+  const b = $("body"), upto = b.value.slice(0, b.selectionStart), m = upto.match(/(^|\s)@([A-Za-z]*)$/);
+  if (!m) return null;
+  const w = m[2].toLowerCase();
+  if (w === "tlanta") return null;
+  const ok = "tlanta".startsWith(w) || "atlanta".startsWith(w) || (w.length >= 3 && near(w, "tlanta".slice(0, w.length)) <= 1) || isMention(w);
+  return ok ? { start: upto.length - m[2].length - 1, end: b.selectionStart } : null;
+}
+function showSuggest() { $("suggest").hidden = !atToken(); }
+function hideSuggest() { $("suggest").hidden = true; }
+function takeSuggest() {
+  const t = atToken(), b = $("body"); if (!t) return;
+  const rest = b.value.slice(t.end).replace(/^[A-Za-z]*\s?/, "");
+  b.value = b.value.slice(0, t.start) + "@tlanta " + rest;
+  const pos = t.start + 8; b.focus(); b.setSelectionRange(pos, pos); hideSuggest(); growBody();
+}
+$("suggest").addEventListener("pointerdown", (e) => { e.preventDefault(); takeSuggest(); });  // keeps the keyboard open on phones
+for (const ev of ["input", "click", "keyup", "focus"]) $("body").addEventListener(ev, showSuggest);
+$("body").addEventListener("blur", () => setTimeout(hideSuggest, 150));
 $("form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
 // the message box grows with its text, up to about six lines, and only then scrolls
 function growBody() {
@@ -552,7 +593,11 @@ function growBody() {
   b.style.height = Math.min(full, max) + "px"; b.style.overflowY = full > max ? "auto" : "hidden";
 }
 $("body").addEventListener("input", growBody);
-$("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+$("body").addEventListener("keydown", (e) => {
+  if (!$("suggest").hidden && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); takeSuggest(); return; }
+  if (!$("suggest").hidden && e.key === "Escape") { hideSuggest(); return; }
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
 $("insertMention").addEventListener("click", () => { $("body").value = "@tlanta " + $("body").value; growBody(); $("body").focus(); });
 $("dlgClose").addEventListener("click", () => $("dlg").close());
 let whyMid = null;
