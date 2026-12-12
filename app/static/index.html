@@ -165,6 +165,29 @@
   dialog h3 { margin: 0 0 8px; font-size: 19px; }
   .dlg-actions { display: flex; gap: 8px; margin-top: 14px; }
   .dlg-actions button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 9px; padding: 6px 12px; }
+
+  /* phones: one column, channel picker in the top bar, composer pinned to the bottom, panel behind a button */
+  .m-brand, #roomSelect { display: none; }
+  @media (max-width: 768px) {
+    html, body { height: 100dvh; overflow: hidden; }
+    .app, .app.collapsed { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
+    .rail { display: none; }
+    .chat { height: 100dvh; }
+    .chat-head { align-items: center; gap: 8px; padding: 8px 12px; }
+    .chat-head #roomName, .chat-head #roomAbout { display: none; }
+    .m-brand { display: inline; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; margin: 0; color: var(--ink); }
+    .chat-head .m-brand i { font-style: normal; color: var(--accent); }
+    #roomSelect { display: block; flex: 1; min-width: 0; font: inherit; font-size: 16px; font-weight: 600; padding: 7px 8px; border-radius: 9px;
+                  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+    .toggle { margin-left: 0; font-size: 14px; padding: 7px 10px; }
+    #messages { padding: 10px 12px; -webkit-overflow-scrolling: touch; }
+    .composer { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--bg); }
+    .composer textarea, .composer input { font-size: 16px; }
+    .hint { display: none; }
+    .board { display: block; position: fixed; inset: 53px 0 0 0; height: auto; z-index: 20; background: var(--bg); border-left: 0; padding: 10px 12px 24px; }
+    .app.collapsed .board { display: none; }
+    dialog { max-width: calc(100vw - 24px); }
+  }
 </style>
 </head>
 <body>
@@ -181,7 +204,7 @@
   </aside>
 
   <section class="chat">
-    <div class="chat-head"><b id="roomName"></b><span id="roomAbout"></span><button id="panelToggle" class="toggle">Show panel</button></div>
+    <div class="chat-head"><span class="m-brand"><i>@</i>tlanta</span><select id="roomSelect" aria-label="Channel"></select><b id="roomName"></b><span id="roomAbout"></span><button id="panelToggle" class="toggle">Show panel</button></div>
     <div id="messages"></div>
     <div class="composer">
       <div id="replying"></div>
@@ -239,6 +262,7 @@ async function loadRooms() {
   if (!ROOMS.find((r) => r.id === room)) room = ROOMS[0].id;
   $("rooms").innerHTML = ROOMS.map((r) => `
     <div class="room${r.id === room ? " active" : ""}" data-room="${r.id}"><b># ${esc(r.name.toLowerCase().replace(/ /g, "-"))}</b><small>${esc(r.about)}</small></div>`).join("");
+  $("roomSelect").innerHTML = ROOMS.map((r) => `<option value="${r.id}"${r.id === room ? " selected" : ""}># ${esc(r.name.toLowerCase().replace(/ /g, "-"))}</option>`).join("");
   const cur = ROOMS.find((r) => r.id === room);
   $("roomName").textContent = "# " + cur.name.toLowerCase().replace(/ /g, "-"); $("roomAbout").textContent = cur.about;
 }
@@ -300,6 +324,7 @@ async function loadMessages(force) {
   if (atBottom || force) box.scrollTop = box.scrollHeight;
 }
 
+const MOBILE = matchMedia("(max-width: 768px)");
 let boardAll = false;
 async function loadBoard() {
   const b = await api(boardAll ? "/api/board" : `/api/board?room=${encodeURIComponent(room)}`);
@@ -415,6 +440,7 @@ async function send() {
   const text = $("body").value.trim();
   if (!text) return;
   let name = $("name").value.trim();
+  if (!name && MOBILE.matches) name = (prompt("Pick a display name for the chat") || "").trim().slice(0, 40);
   if (!name) { name = "Neighbor " + Math.floor(100 + Math.random() * 900); $("name").value = name; localStorage.setItem("atlanta-name", name); }
   $("body").value = "";
   try {
@@ -441,6 +467,9 @@ $("dlgAsk").addEventListener("click", () => {
   if (dlgSend) send(); else $("body").focus();
 });
 let dlgSend = false;
+$("roomSelect").addEventListener("change", async (e) => {
+  room = e.target.value; location.hash = room; lastJson = ""; setReply(null); await loadRooms(); await loadMessages(true); loadBoard().catch(() => {});
+});
 $("boardAll").addEventListener("click", () => { boardAll = !boardAll; loadBoard().catch(() => {}); });
 $("askForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -505,8 +534,9 @@ document.addEventListener("click", async (e) => {
   $("tabEvals").addEventListener("click", () => setTab(false, true));
   setInterval(() => { if (evalsOn) loadEvals().catch(() => {}); }, 3000);
   setTab(hoodOn);
-  let panelOpen = hoodOn && /[?&]hood/.test(location.search) || localStorage.getItem("atlanta-panel") === "1";
-  const applyPanel = () => { document.querySelector(".app").classList.toggle("collapsed", !panelOpen); $("panelToggle").textContent = panelOpen ? "Hide panel" : "Show panel"; };
+  if (MOBILE.matches) $("body").placeholder = "Ask @tlanta or message the room";
+  let panelOpen = !MOBILE.matches && (hoodOn && /[?&]hood/.test(location.search) || localStorage.getItem("atlanta-panel") === "1");
+  const applyPanel = () => { document.querySelector(".app").classList.toggle("collapsed", !panelOpen); $("panelToggle").textContent = MOBILE.matches ? (panelOpen ? "Back to chat" : "Trending") : panelOpen ? "Hide panel" : "Show panel"; };
   $("panelToggle").addEventListener("click", () => { panelOpen = !panelOpen; localStorage.setItem("atlanta-panel", panelOpen ? "1" : "0"); applyPanel(); });
   applyPanel();
   setInterval(() => { if (hoodOn && !document.querySelector("#hood button:disabled")) loadHood().catch(() => {}); }, 1000);
