@@ -175,6 +175,13 @@
   .tags i { font-style: normal; opacity: .6; }
   .tags .pill { background: none; border: 0; padding: 0; margin: 0; font-size: 12px; font-weight: 400; color: var(--muted); border-radius: 0; white-space: normal; }
   .tags .pill.reused { color: var(--good); } .tags .pill.fresh { color: var(--accent); } .tags .pill.stale { color: var(--warn); }
+  /* demo mode: everything larger, for a projector. Host machine only. */
+  body.demo .app { zoom: 1.4; height: calc(100vh / 1.4); }
+  body.demo .chat, body.demo .board { height: calc(100vh / 1.4); }
+  body.demo dialog { zoom: 1.4; }
+  body.demo #demoToggle { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  #demoToggle:not([hidden]) + #panelToggle { margin-left: 6px; }
+  @media (max-width: 768px) { #demoToggle { display: none; } }
   .jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
   .jump button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 99px; padding: 3px 10px; }
   .jump button:hover { border-color: var(--accent); color: var(--accent); }
@@ -243,7 +250,7 @@
   </aside>
 
   <section class="chat">
-    <div class="chat-head"><span class="m-brand"><i>@</i>tlanta</span><select id="roomSelect" aria-label="Channel"></select><b id="roomName"></b><span id="roomAbout"></span><button id="panelToggle" class="toggle">Show panel</button></div>
+    <div class="chat-head"><span class="m-brand"><i>@</i>tlanta</span><select id="roomSelect" aria-label="Channel"></select><b id="roomName"></b><span id="roomAbout"></span><button id="demoToggle" type="button" class="toggle" aria-pressed="false" title="Larger text for a projector" hidden>Demo mode</button><button id="panelToggle" class="toggle">Show panel</button></div>
     <div id="messages"></div>
     <div class="composer">
       <div id="replying"></div>
@@ -369,6 +376,13 @@ const VOTER = localStorage.getItem("atlanta-voter") || (() => { const v = (crypt
 // the side panel, ratings and run-now are for the host machine; add ?visitor to preview what everyone else sees
 const ON_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !/[?&]visitor/.test(location.search);
 if (!ON_HOST) document.querySelector(".app").classList.add("public");
+// demo mode: one switch on the host machine that makes everything larger
+if (ON_HOST) {
+  const dt = $("demoToggle"); dt.hidden = false;
+  const applyDemo = (on) => { document.body.classList.toggle("demo", on); dt.textContent = on ? "Demo mode on" : "Demo mode"; dt.setAttribute("aria-pressed", on); };
+  applyDemo(localStorage.getItem("atlanta-demo") === "1");
+  dt.addEventListener("click", () => { const on = !document.body.classList.contains("demo"); localStorage.setItem("atlanta-demo", on ? "1" : "0"); applyDemo(on); });
+}
 // the home screen: shown at /?home, and when the @tlanta wordmark is pressed
 const home = $("home");
 function showHome() { home.classList.remove("leaving"); home.hidden = false; $("homeGo").focus(); }
