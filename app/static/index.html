@@ -362,14 +362,20 @@ const VOTER = localStorage.getItem("atlanta-voter") || (() => { const v = (crypt
 // the side panel, ratings and run-now are for the host machine; add ?visitor to preview what everyone else sees
 const ON_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !/[?&]visitor/.test(location.search);
 if (!ON_HOST) document.querySelector(".app").classList.add("public");
-if (/[?&]home\b/.test(location.search)) {
-  const home = $("home"); home.hidden = false; $("homeGo").focus();
-  $("homeGo").addEventListener("click", () => {
-    home.classList.add("leaving"); setTimeout(() => { home.hidden = true; }, 350);
-    const q = location.search.replace(/[?&]home\b=?[^&]*/, "").replace(/^&/, "?");
-    history.replaceState(null, "", location.pathname + q + location.hash);
-  });
-}
+// the home screen: shown at /?home, and when the @tlanta wordmark is pressed
+const home = $("home");
+function showHome() { home.classList.remove("leaving"); home.hidden = false; $("homeGo").focus(); }
+$("homeGo").addEventListener("click", () => {
+  home.classList.add("leaving"); setTimeout(() => { home.hidden = true; }, 350);
+  const q = location.search.replace(/[?&]home\b=?[^&]*/, "").replace(/^&/, "?");
+  history.replaceState(null, "", location.pathname + q + location.hash);
+});
+document.querySelectorAll(".logo, .m-brand").forEach((el) => {
+  el.setAttribute("role", "link"); el.tabIndex = 0; el.title = "Home"; el.style.cursor = "pointer";
+  el.addEventListener("click", showHome);
+  el.addEventListener("keydown", (e) => { if (e.key === "Enter") showHome(); });
+});
+if (/[?&]home\b/.test(location.search)) showHome();
 const MOBILE = matchMedia("(max-width: 768px)");
 let boardAll = false;
 async function loadBoard() {
