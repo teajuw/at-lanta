@@ -13,6 +13,8 @@ Built at Claude x Tavily Build Day Atlanta on Claude and Tavily. The tool loop b
 - **Under the hood.** The right panel has a tab that shows the always-on parts live: inbox events moving from pending to running to done with each step of the run (triage, cache hit or Tavily searches, save), one watcher per top topic on a timer that re-reads the sources behind its answers and marks changed ones stale, and recent cache hits. Open the page with `?hood` to start on that tab. `WATCH_INTERVAL` in `.env` sets the timer in seconds (default 300).
 - **Ask bar.** The bar at the top is the cheap path: Haiku searches saved answers and channel messages by meaning and links to what it finds, with no web search. Only if that is not enough does the question go to @tlanta for the expensive path (Sonnet and Tavily).
 - **Daily roundup.** A scheduled prompt posts "Today in Atlanta" to #general from the day's top questions and watcher results. It runs on a timer (`DIGEST_INTERVAL` seconds, default one day) and has a Run now button under the hood.
+- **Latency.** Every answer is timed by path. Under the hood shows the web search average against the reused average and how many times faster shared memory is.
+- **Evals.** Every semantic-match decision is logged. Sonnet, as judge, makes the same call independently, the Evals tab shows the agreement rate, and an admin can mark each decision right or wrong.
 - **Board.** Each question gets a topic and a track. The side panel shows what the city is asking @tlanta, across all rooms.
 
 ## Run it

@@ -78,6 +78,24 @@ CREATE TABLE IF NOT EXISTS inbox_steps (
     text TEXT NOT NULL,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS timings (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL,
+    seconds REAL NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS match_evals (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    question TEXT NOT NULL,
+    matched_id INTEGER NOT NULL,
+    matched_question TEXT,
+    judge_id INTEGER,
+    judge_question TEXT,
+    judge_reason TEXT,
+    human TEXT,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cluster_entities (
     cluster_id INTEGER NOT NULL,
     entity_id INTEGER NOT NULL,
@@ -205,3 +223,7 @@ def claim_inbox() -> dict | None:
             return None
         c.execute("UPDATE inbox SET status='processing' WHERE id=?", (r["id"],))
         return dict(r)
+
+
+def timing(path: str, seconds: float) -> None:
+    execute("INSERT INTO timings (path, seconds, created_at) VALUES (?,?,?)", (path, seconds, now()))

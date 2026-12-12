@@ -117,8 +117,9 @@ TRIAGE_SCHEMA = {
         "match_id": {"type": "integer", "description": "id of the saved question it matches, or 0 for none"},
         "topic": {"type": "string", "description": "topic label, 2 to 4 words"},
         "track": {"type": "string", "enum": ["City Hall", "Main Street", "Ready", "Other"]},
+        "related_message_ids": {"type": "array", "items": {"type": "integer"}},
     },
-    "required": ["is_question", "question", "match_id", "topic", "track"],
+    "required": ["is_question", "question", "match_id", "topic", "track", "related_message_ids"],
     "additionalProperties": False,
 }
 
@@ -142,18 +143,61 @@ def triage(message: str, context: str = "") -> dict:
         "different questions should share one topic, so reuse an existing topic whenever one fits.\n"
         "- track: 'City Hall' for dealing with local government (permits, meetings, rules, services, who to "
         "call); 'Main Street' for building and running a local business; 'Ready' for weather, disasters, "
-        "outages, road closures and where to get help; 'Other' for anything else."
+        "outages, road closures and where to get help; 'Other' for anything else.\n"
+        "- related_message_ids: ids of up to 3 channel messages from other residents that are clearly about "
+        "the same subject and would help the asker. Empty when none fit."
     )
+    channel = db.rows(
+        "SELECT id, room, author, body FROM messages WHERE is_agent=0 AND pending=0 ORDER BY id DESC LIMIT 120"
+    )
+    for m in channel:
+        m["body"] = m["body"][:200]
     user = (
         f"Existing topics: {json.dumps(topics)}\n\n"
         f"Saved questions:\n{json.dumps(saved, ensure_ascii=False)}\n\n"
+        f"Messages across all channels:\n{json.dumps(channel, ensure_ascii=False)}\n\n"
         f"Recent chat in the room (oldest first):\n{context or '(none)'}\n\n"
         f"Message mentioning @tlanta: {message}"
     )
     result = _json_call(system, user, TRIAGE_SCHEMA)
     if result["match_id"] not in {s["id"] for s in saved}:
         result["match_id"] = 0
+    by_id = {m["id"]: m for m in channel}
+    result["related"] = [by_id[i] for i in result["related_message_ids"][:3] if i in by_id and by_id[i]["body"] != message]
+    result["saved"] = saved
     return result
+
+
+JUDGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "match_id": {"type": "integer", "description": "id of the saved question with the same information need, or 0"},
+        "reason": {"type": "string", "description": "one short sentence"},
+    },
+    "required": ["match_id", "reason"],
+    "additionalProperties": False,
+}
+
+
+def judge_match(question: str, saved: list[dict]) -> dict:
+    """LLM as judge: the larger model makes the same matching decision independently."""
+    response = _create(
+        model=MODEL,
+        max_tokens=2000,
+        system=(
+            "You are judging a semantic matcher. Decide independently whether the new question has the same "
+            "information need as one of the saved questions, meaning the saved answer would fully answer it. "
+            "Different wording is fine. A different place, date, agency or specific detail is not a match. "
+            "Return that saved question's id, or 0 if none, and one short sentence explaining why."
+        ),
+        messages=[{"role": "user", "content":
+                   f"Saved questions:\n{json.dumps([{'id': s['id'], 'question': s['question']} for s in saved], ensure_ascii=False)}\n\nNew question: {question}"}],
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": JUDGE_SCHEMA}},
+    )
+    r = json.loads(next(b.text for b in response.content if b.type == "text"))
+    if r["match_id"] not in {s["id"] for s in saved}:
+        r["match_id"] = 0
+    return r
 
 
 def chat_reply(message: str, context: str) -> str:
@@ -210,6 +254,7 @@ def search_existing(query: str) -> dict:
     r = _json_call(system, user, SEARCH_SCHEMA)
     by_id = {m["id"]: m for m in msgs}
     known = {s["id"] for s in saved}
+    out["saved"] = saved
     for i in r["answer_ids"][:3]:
         if i in known:
             c = db.row("SELECT id, question, topic, ask_count FROM clusters WHERE id=?", (i,))

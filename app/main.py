@@ -274,7 +274,10 @@ def hood():
         "(SELECT GROUP_CONCAT(DISTINCT a.room) FROM asks a WHERE a.cluster_id=c.id AND a.room IS NOT NULL) rooms "
         "FROM clusters c ORDER BY c.ask_count DESC, c.updated_at DESC LIMIT 40"
     )
+    lat = {r["path"]: {"n": r["n"], "avg": round(r["avg"], 1)}
+           for r in db.rows("SELECT path, COUNT(*) n, AVG(seconds) avg FROM timings GROUP BY path")}
     return {"events": events, "watchers": worker.watchers(), "hits": hits, "counts": counts, "memory": memory,
+            "latency": lat,
             "digest": worker.digest_state(), "searches": worker.SEARCHES[:5],
             "interval": worker.WATCH_INTERVAL, "model": agent.MODEL, "triage_model": agent.TRIAGE_MODEL}
 
@@ -289,10 +292,15 @@ def search(body: Search):
     q = body.q.strip()[:500]
     if not q:
         raise HTTPException(400, "Type a question.")
+    import time as _t
+    t0 = _t.time()
     try:
         found = agent.search_existing(q)
     except Exception as exc:
         raise HTTPException(502, _explain(exc))
+    saved = found.pop("saved", [])
+    db.timing("askbar", _t.time() - t0)
+    worker.record_eval("Ask bar", q, found["answers"][0]["id"] if found["answers"] else 0, saved)
     if found["answers"]:  # an answered question counts as asked
         top = found["answers"][0]
         db.execute("UPDATE clusters SET ask_count=ask_count+1 WHERE id=?", (top["id"],))
@@ -307,6 +315,29 @@ def search(body: Search):
 @app.post("/api/digest/run")
 def digest_run():
     return worker.run_digest()
+
+
+@app.get("/api/evals")
+def evals():
+    """Every semantic-match decision, with the judge model's independent verdict and any human rating."""
+    items = db.rows("SELECT * FROM match_evals ORDER BY id DESC LIMIT 60")
+    judged = [e for e in items if e["judge_id"] is not None]
+    rated = [e for e in items if e["human"]]
+    return {
+        "items": items,
+        "judged": len(judged),
+        "agree": sum(1 for e in judged if e["judge_id"] == e["matched_id"]),
+        "rated": len(rated),
+        "rated_ok": sum(1 for e in rated if e["human"] == "ok"),
+        "matcher": agent.TRIAGE_MODEL,
+        "judge": agent.MODEL,
+    }
+
+
+@app.post("/api/evals/{eval_id}/rate")
+def eval_rate(eval_id: int, ok: bool):
+    db.execute("UPDATE match_evals SET human=? WHERE id=?", ("ok" if ok else "wrong", eval_id))
+    return {"ok": True}
 
 
 class Watch(BaseModel):

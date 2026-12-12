@@ -34,6 +34,28 @@ def step(event: dict, kind: str, text: str) -> None:
                (event["id"], kind, text[:300], db.now()))
 
 
+def record_eval(source: str, question: str, matched_id: int, saved: list[dict]) -> None:
+    """Log a semantic-match decision, then have the larger model judge it in the background."""
+    names = {s["id"]: s["question"] for s in saved}
+    eid = db.execute(
+        "INSERT INTO match_evals (source, question, matched_id, matched_question, created_at) VALUES (?,?,?,?,?)",
+        (source, question, matched_id, names.get(matched_id), db.now()),
+    )
+    if not saved:
+        db.execute("UPDATE match_evals SET judge_id=0, judge_reason='Nothing was saved yet, so no match was possible.' WHERE id=?", (eid,))
+        return
+
+    def run():
+        try:
+            j = agent.judge_match(question, saved)
+            db.execute("UPDATE match_evals SET judge_id=?, judge_question=?, judge_reason=? WHERE id=?",
+                       (j["match_id"], names.get(j["match_id"]), j["reason"][:400], eid))
+        except Exception as exc:
+            db.execute("UPDATE match_evals SET judge_reason=? WHERE id=?", (f"Judge failed: {type(exc).__name__}", eid))
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def _context(room: str, before_id: int, limit: int = 12) -> str:
     recent = db.rows(
         "SELECT author, body FROM messages WHERE room=? AND id<? AND pending=0 ORDER BY id DESC LIMIT ?",
@@ -52,6 +74,7 @@ def _finish(reply_id: int, body: str, meta: dict) -> None:
 def handle(event: dict) -> None:
     msg = db.row("SELECT * FROM messages WHERE id=?", (event["message_id"],))
     room = event["room"]
+    started = time.time()
     reply_id = db.post_message(room, AGENT_NAME, "Checking what the city already asked…", reply_to=msg["id"],
                                is_agent=True, pending=True)
     try:
@@ -60,20 +83,26 @@ def handle(event: dict) -> None:
         step(event, "triage", "Reading the room and comparing with saved answers")
         t = agent.triage(text, context)
 
+        related = t.get("related", [])
         if not t["is_question"]:
             step(event, "chat", "Not a question. Short reply, nothing saved")
             _finish(reply_id, agent.chat_reply(text, context), {"kind": "chat"})
             return
 
         question = t["question"].strip() or text
+        record_eval(f"#{room}", question, t["match_id"], t.get("saved", []))
+        if related:
+            step(event, "channel", f"Found {len(related)} related messages in the channels")
         match = db.row("SELECT * FROM clusters WHERE id=?", (t["match_id"],)) if t["match_id"] else None
         if match and not match["stale"]:
             db.execute("UPDATE clusters SET ask_count=ask_count+1 WHERE id=?", (match["id"],))
             db.log_ask(match["id"], question, reused=True, room=room)
             c = db.cluster_detail(match["id"])
             step(event, "reused", f"Cache hit: same as \"{c['question'][:120]}\". Reused, asked {c['ask_count']}×")
+            db.timing("reused", time.time() - started)
             _finish(reply_id, c["answer"], {"kind": "reused", "cluster_id": c["id"], "ask_count": c["ask_count"],
-                                            "question": c["question"], "topic": c["topic"], "sources": c["sources"]})
+                                            "question": c["question"], "topic": c["topic"], "sources": c["sources"],
+                                            "related": related, "seconds": round(time.time() - started, 1)})
             return
 
         step(event, "plan", "Saved answer is stale. Refreshing from the web" if match
@@ -95,9 +124,11 @@ def handle(event: dict) -> None:
         db.log_ask(cid, question, reused=False, room=room)
         c = db.cluster_detail(cid)
         step(event, "saved", f"Answer saved for the city under \"{c['topic']}\" with {len(c['sources'])} sources")
+        db.timing("web", time.time() - started)
         _finish(reply_id, c["answer"], {"kind": "refreshed" if match else "new", "cluster_id": cid,
                                         "ask_count": c["ask_count"], "question": c["question"],
-                                        "topic": c["topic"], "sources": c["sources"]})
+                                        "topic": c["topic"], "sources": c["sources"],
+                                        "related": related, "seconds": round(time.time() - started, 1)})
     except Exception as exc:
         step(event, "error", f"{type(exc).__name__}: {str(exc)[:200]}")
         _finish(reply_id, f"I hit a problem and could not answer. {type(exc).__name__}: {str(exc)[:200]}", {"kind": "error"})
