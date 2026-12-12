@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
+import time
 from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 
 load_dotenv(find_dotenv(usecwd=True))
 
-from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.responses import FileResponse, StreamingResponse  # noqa: E402
+from fastapi import FastAPI, HTTPException, Request  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from . import agent, db, worker  # noqa: E402
@@ -238,8 +240,41 @@ def room_messages(room: str, limit: int = 150):
     return {"messages": found, "inbox_pending": pending}
 
 
+# ---------- guards for visitors who are not on this machine (for example through a public tunnel) ----------
+
+ADMIN_POSTS = re.compile(r"^/api/(monitor/run|digest/run|watchers/run|search|ask|clusters/\d+/simulate-change|evals/\d+/rate)$")
+ASKS_PER_IP, ASKS_WINDOW, ASKS_GLOBAL_PER_HOUR, POSTS_PER_MINUTE = 5, 600, 120, 12
+_asks: dict[str, list[float]] = {}
+_posts: dict[str, list[float]] = {}
+
+
+def visitor_ip(request: Request) -> str | None:
+    """None for someone on this machine. A tunnel connects from localhost, so its forwarding headers count as outside."""
+    fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    host = request.client.host if request.client else ""
+    return None if host in ("127.0.0.1", "::1", "localhost") else host
+
+
+def _allow(log: dict[str, list[float]], key: str, limit: int, window: float) -> bool:
+    t = time.time()
+    hits = log[key] = [x for x in log.get(key, []) if t - x < window]
+    if len(hits) >= limit:
+        return False
+    hits.append(t)
+    return True
+
+
+@app.middleware("http")
+async def outside_guard(request: Request, call_next):
+    if request.method != "GET" and ADMIN_POSTS.match(request.url.path) and visitor_ip(request):
+        return JSONResponse({"detail": "Only available on the host machine."}, status_code=403)
+    return await call_next(request)
+
+
 @app.post("/api/rooms/{room}/messages")
-def post_message(room: str, body: Post):
+def post_message(room: str, body: Post, request: Request):
     if room not in worker.ROOMS:
         raise HTTPException(404, "No such room.")
     author = body.author.strip()[:40] or "Neighbor"
@@ -248,10 +283,17 @@ def post_message(room: str, body: Post):
         raise HTTPException(400, "Write a message.")
     if author.lower().lstrip("@") in ("tlanta", "atlanta"):
         raise HTTPException(400, "That name is taken by the agent.")
+    ip = visitor_ip(request)
+    parent = db.row("SELECT is_agent FROM messages WHERE id=?", (body.reply_to,)) if body.reply_to else None
+    asks_agent = bool(worker.MENTION.search(text) or (parent and parent["is_agent"]))
+    if ip:
+        if not _allow(_posts, ip, POSTS_PER_MINUTE, 60):
+            raise HTTPException(429, "Slow down a little. Try again in a minute.")
+        if asks_agent and not (_allow(_asks, ip, ASKS_PER_IP, ASKS_WINDOW) and _allow(_asks, "*", ASKS_GLOBAL_PER_HOUR, 3600)):
+            raise HTTPException(429, f"@tlanta takes {ASKS_PER_IP} questions per person every {ASKS_WINDOW // 60} minutes. Try again soon.")
     mid = db.post_message(room, author, text, body.reply_to)
     # a mention, or a reply to one of @tlanta's messages that mentions it, goes to the agent's inbox
-    parent = db.row("SELECT is_agent FROM messages WHERE id=?", (body.reply_to,)) if body.reply_to else None
-    if worker.MENTION.search(text) or (parent and parent["is_agent"]):
+    if asks_agent:
         worker.enqueue(mid, room)
     return {"id": mid}
 
