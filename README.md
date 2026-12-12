@@ -6,11 +6,13 @@ Built at Claude x Tavily Build Day Atlanta on Claude and Tavily. The tool loop b
 
 ## How it works
 
-- **Rooms.** Town Hall (local government), Main Street (local business), Ready for Anything (weather, outages, help) and General. Everyone sees every message and can reply to anyone. Pick a display name; no account needed today.
+- **Rooms.** Town Hall (local government), Main Street (local business), Ready for Anything (weather, outages, help), NeurIPS Atlanta and General. Everyone sees every message and can reply to anyone. Pick a display name; no account needed today.
 - **Inbox.** A message that mentions `@tlanta` writes an event to an inbox table. A worker loop claims events and posts the agent's reply back into the room. This is the always-on agent pattern in its smallest form: inbox in, room message out, saved answers as shared memory.
 - **Triage.** Claude turns the mention into a standalone question, using recent chat only to resolve references, and checks it against every saved question by meaning, not wording. "Why is my water bill high" and "water bill went up?" are the same question.
 - **Reuse or search.** A match reuses the saved answer and bumps its count ("asked 14 times"). Anything new is answered with Tavily search and extract, with sources, and saved for the city.
 - **Under the hood.** The right panel has a tab that shows the always-on parts live: inbox events moving from pending to running to done with each step of the run (triage, cache hit or Tavily searches, save), one watcher per top topic on a timer that re-reads the sources behind its answers and marks changed ones stale, and recent cache hits. Open the page with `?hood` to start on that tab. `WATCH_INTERVAL` in `.env` sets the timer in seconds (default 300).
+- **Ask bar.** The bar at the top is the cheap path: Haiku searches saved answers and channel messages by meaning and links to what it finds, with no web search. Only if that is not enough does the question go to @tlanta for the expensive path (Sonnet and Tavily).
+- **Daily roundup.** A scheduled prompt posts "Today in Atlanta" to #general from the day's top questions and watcher results. It runs on a timer (`DIGEST_INTERVAL` seconds, default one day) and has a Run now button under the hood.
 - **Board.** Each question gets a topic and a track. The side panel shows what the city is asking @tlanta, across all rooms.
 
 ## Run it

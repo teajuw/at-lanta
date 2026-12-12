@@ -275,7 +275,38 @@ def hood():
         "FROM clusters c ORDER BY c.ask_count DESC, c.updated_at DESC LIMIT 40"
     )
     return {"events": events, "watchers": worker.watchers(), "hits": hits, "counts": counts, "memory": memory,
+            "digest": worker.digest_state(), "searches": worker.SEARCHES[:5],
             "interval": worker.WATCH_INTERVAL, "model": agent.MODEL, "triage_model": agent.TRIAGE_MODEL}
+
+
+class Search(BaseModel):
+    q: str
+
+
+@app.post("/api/search")
+def search(body: Search):
+    """The Ask bar: the cheap path. Haiku looks through saved answers and room messages; no web search."""
+    q = body.q.strip()[:500]
+    if not q:
+        raise HTTPException(400, "Type a question.")
+    try:
+        found = agent.search_existing(q)
+    except Exception as exc:
+        raise HTTPException(502, _explain(exc))
+    if found["answers"]:  # an answered question counts as asked
+        top = found["answers"][0]
+        db.execute("UPDATE clusters SET ask_count=ask_count+1 WHERE id=?", (top["id"],))
+        db.log_ask(top["id"], q, reused=True, room="ask-bar")
+        top["ask_count"] += 1
+    worker.SEARCHES.insert(0, {"q": q, "answers": len(found["answers"]), "messages": len(found["messages"]),
+                               "searched": found["searched"], "at": db.now()})
+    del worker.SEARCHES[20:]
+    return {**found, "q": q, "model": agent.TRIAGE_MODEL, "web_model": agent.MODEL}
+
+
+@app.post("/api/digest/run")
+def digest_run():
+    return worker.run_digest()
 
 
 class Watch(BaseModel):

@@ -19,6 +19,7 @@ ROOMS = {
     "town-hall": {"name": "Town Hall", "about": "Local government: permits, meetings, rules, who to call", "track": "City Hall"},
     "main-street": {"name": "Main Street", "about": "Starting and running a local business", "track": "Main Street"},
     "ready": {"name": "Ready for Anything", "about": "Weather, outages, closures, where to get help", "track": "Ready"},
+    "neurips-atlanta": {"name": "NeurIPS Atlanta", "about": "The conference in town this week: sessions, getting around, events", "track": None},
     "general": {"name": "General", "about": "Anything else about the city", "track": None},
 }
 
@@ -174,10 +175,59 @@ def run_watcher(topic: str) -> dict:
     return w
 
 
+# ---------- scheduled prompt: the daily roundup ----------
+
+DIGEST_INTERVAL = int(__import__("os").getenv("DIGEST_INTERVAL", "86400"))
+_digest = {"next_at": time.time() + DIGEST_INTERVAL, "last_at": None, "last": "Not run yet", "running": False}
+SEARCHES: list[dict] = []  # recent Ask bar lookups, newest first, for the Under the hood panel
+
+
+def digest_state() -> dict:
+    return {"next_in": max(0, round(_digest["next_at"] - time.time())), "last_at": _digest["last_at"],
+            "last": _digest["last"], "running": _digest["running"], "interval": DIGEST_INTERVAL}
+
+
+def run_digest() -> dict:
+    """Post a "Today in the city" roundup to #general from the last day's questions and watcher results."""
+    if _digest["running"]:
+        return digest_state()
+    _digest["running"] = True
+    try:
+        since = time.time() - 86400
+        top = db.rows(
+            "SELECT c.question, c.topic, COUNT(*) n FROM asks a JOIN clusters c ON c.id=a.cluster_id "
+            "WHERE a.created_at>? GROUP BY c.id ORDER BY n DESC LIMIT 8", (since,))
+        total = db.row("SELECT COUNT(*) n, COALESCE(SUM(reused),0) r FROM asks WHERE created_at>?", (since,))
+        stale = db.rows("SELECT question, stale_reason FROM clusters WHERE stale=1 LIMIT 5")
+        if not top:
+            _digest["last"] = "Nothing to summarize yet"
+            return digest_state()
+        facts = (
+            f"Date: {time.strftime('%A, %B %d')}\nQuestions asked in the last day: {total['n']} "
+            f"({total['r']} answered from saved answers without a new search)\n"
+            f"Most asked (times, topic, question):\n" + "\n".join(f"- {t['n']}x [{t['topic']}] {t['question']}" for t in top)
+            + "\nWatcher results:\n" + ("\n".join(f"- {w['topic']}: {w['last']}" for w in watchers()) or "- none")
+            + "\nAnswers flagged stale:\n" + ("\n".join(f"- {s['question']}" for s in stale) or "- none")
+        )
+        body = agent.digest(facts) or "No roundup today."
+        mid = db.post_message("general", AGENT_NAME, f"**Today in {agent.CITY}**\n\n{body}", is_agent=True)
+        db.execute("UPDATE messages SET meta=? WHERE id=?", (json.dumps({"kind": "digest"}), mid))
+        _digest["last"] = f"Posted to #general, covering {total['n']} questions"
+    except Exception as exc:
+        _digest["last"] = f"Failed. {type(exc).__name__}: {str(exc)[:120]}"
+    finally:
+        _digest["running"] = False
+        _digest["last_at"] = time.time()
+        _digest["next_at"] = time.time() + DIGEST_INTERVAL
+    return digest_state()
+
+
 def timer_loop() -> None:
     while True:
         time.sleep(1)
         try:
+            if time.time() >= _digest["next_at"] and not _digest["running"]:
+                threading.Thread(target=run_digest, daemon=True).start()
             for w in watchers():
                 if w["next_in"] == 0 and not w["running"]:
                     threading.Thread(target=run_watcher, args=(w["topic"],), daemon=True).start()

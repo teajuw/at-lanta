@@ -43,6 +43,15 @@
   input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   .chat { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+  .askbar { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .askbar input { background: var(--bg); }
+  .askbar button { font: inherit; cursor: pointer; background: var(--ink); color: var(--bg); border: 0; border-radius: 9px; padding: 0 16px; font-weight: 600; white-space: nowrap; }
+  .res { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; margin-top: 6px; cursor: pointer; background: var(--bg); }
+  .res:hover { border-color: var(--accent); }
+  .res small { color: var(--muted); }
+  dialog h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 14px 0 2px; }
+  .flash { animation: flash 2.5s; }
+  @keyframes flash { 0%, 60% { background: var(--accent-soft); } }
   .chat-head { padding: 14px 20px; border-bottom: 1px solid var(--line); }
   .chat-head b { font-size: 18px; }
   .chat-head span { color: var(--muted); margin-left: 8px; font-size: 14px; }
@@ -155,6 +164,10 @@
   </aside>
 
   <section class="chat">
+    <form class="askbar" id="askForm">
+      <input id="askQ" placeholder="Ask across every channel. Checks what the city already knows before any web search." autocomplete="off">
+      <button id="askGo">Ask</button>
+    </form>
     <div class="chat-head"><b id="roomName"></b><span id="roomAbout"></span></div>
     <div id="messages"></div>
     <div class="composer">
@@ -233,6 +246,7 @@ function msgHtml(m) {
   const k = m.meta || {}, pills = [];
   if (k.kind === "reused") pills.push(`<span class="pill reused">Saved answer · asked ${k.ask_count} times</span>`);
   if (k.kind === "new") pills.push('<span class="pill fresh">New answer · saved for the city</span>');
+  if (k.kind === "digest") pills.push('<span class="pill plain">Scheduled roundup</span>');
   if (k.kind === "refreshed") pills.push('<span class="pill fresh">Refreshed from the web</span>');
   if (k.topic) pills.push(`<span class="pill plain">${esc(k.topic)}</span>`);
   return `
@@ -288,6 +302,7 @@ function setTab(hood) {
   $("tabHood").classList.toggle("on", hood); $("tabBoard").classList.toggle("on", !hood);
   if (hood) loadHood().catch(() => {});
 }
+const hms = (s) => s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const LABEL = { pending: "pending", processing: "running", done: "done", failed: "failed" };
 function renderHood() {
@@ -311,6 +326,14 @@ function renderHood() {
         <button data-watch="${esc(w.topic)}"${w.running ? " disabled" : ""}>Run now</button></div>
         <small>${esc(w.last)}${w.last_at ? " · " + time(w.last_at) : ""}</small></div>`).join("")
       : '<div class="note">Watchers start once there are saved answers.</div>'}
+    <h3>Scheduled <small>· prompts that run on a timer</small></h3>
+    <div class="w"><div class="w-top"><b>Daily roundup → #general</b>
+      <span class="cd">${h.digest.running ? "writing…" : "next run " + hms(Math.max(0, h.digest.next_in - drift))}</span>
+      <button data-digest="1"${h.digest.running ? " disabled" : ""}>Run now</button></div>
+      <small>${esc(h.digest.last)}${h.digest.last_at ? " · " + time(h.digest.last_at) : ""}</small></div>
+    <h3>Ask bar <small>· cheap path first, web only if needed</small></h3>
+    ${h.searches.length ? h.searches.map((x) => `<div class="hit">${esc(x.q)}<br><small>${x.answers || x.messages ? `cheap path: ${x.answers} saved answers, ${x.messages} messages, no web search` : "nothing found, offered the web search path"}</small></div>`).join("")
+      : '<div class="note">No lookups yet. Use the Ask bar at the top.</div>'}
     <h3>Memory <small>· ${h.memory.length} saved answers shared by every room</small></h3>
     ${h.memory.length ? h.memory.map((m) => `<div class="hit q" data-cluster="${m.id}" style="display:block">${esc(m.question)}<br>
       <small>asked ${m.ask_count}×</small> <span class="note">· ${m.sources} ${m.sources === 1 ? "source" : "sources"}${m.rooms ? " · " + esc(m.rooms.split(",").map((r) => "#" + r).join(" ")) : ""}${m.stale ? " · stale" : ""}</span></div>`).join("")
@@ -347,28 +370,57 @@ $("form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
 $("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
 $("insertMention").addEventListener("click", () => { $("body").value = "@tlanta " + $("body").value; $("body").focus(); });
 $("dlgClose").addEventListener("click", () => $("dlg").close());
-$("dlgAsk").addEventListener("click", () => { $("dlg").close(); $("body").value = "@tlanta " + dlgQuestion; $("body").focus(); });
+$("dlgAsk").addEventListener("click", () => {
+  $("dlg").close(); $("body").value = "@tlanta " + dlgQuestion;
+  if (dlgSend) send(); else $("body").focus();
+});
+let dlgSend = false;
+$("askForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("askQ").value.trim(); if (!q) return;
+  $("askGo").disabled = true; $("askGo").textContent = "Searching…";
+  try {
+    const r = await api("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }) });
+    const none = !r.answers.length && !r.messages.length;
+    dlgQuestion = q; dlgSend = true;
+    $("dlgAsk").textContent = none ? "Search the web with @tlanta" : "Not enough? Search the web with @tlanta";
+    $("dlgBody").innerHTML = `<h3>${esc(q)}</h3>
+      <span class="pill reused">Cheap path · ${esc(r.model)}</span><span class="pill plain">searched ${r.searched.answers} saved answers and ${r.searched.messages} messages · no web search</span>
+      ${r.answers.length ? `<h4>Saved answers</h4>${r.answers.map((a) => `<div class="res" data-cluster="${a.id}"><b>${esc(a.question)}</b><br><small>asked ${a.ask_count}× · ${esc(a.topic)} · click to read</small></div>`).join("")}` : ""}
+      ${r.messages.length ? `<h4>In the channels</h4>${r.messages.map((m) => `<div class="res" data-goto="${m.id}" data-goroom="${esc(m.room)}"><small>#${esc(m.room)} · ${esc(m.author)}</small><br>${human(m.body)}</div>`).join("")}` : ""}
+      ${none ? `<p class="note">Nothing in the channels or saved answers covers this yet. The next step is the expensive path: @tlanta searches the web with ${esc(r.web_model)} and Tavily, answers in #${esc(room)}, and saves it for everyone.</p>` : ""}`;
+    if (!$("dlg").open) $("dlg").showModal(); $("askQ").value = "";
+  } catch (err) { alert(err.message); }
+  $("askGo").disabled = false; $("askGo").textContent = "Ask";
+});
 
 document.addEventListener("click", async (e) => {
   const head = e.target.closest(".topic-head");
   if (head) { const el = head.parentElement, n = el.dataset.topic; el.classList.toggle("open") ? openTopics.add(n) : openTopics.delete(n); return; }
   if (e.target.id === "cancelReply") return setReply(null);
-  const t = e.target.closest("[data-room],[data-reply],[data-vote],[data-cluster],[data-watch]");
+  const t = e.target.closest("[data-room],[data-reply],[data-vote],[data-cluster],[data-watch],[data-goto],[data-digest]");
   if (!t) return;
+  if (t.dataset.digest) { t.disabled = true; t.textContent = "Writing…"; await api("/api/digest/run", { method: "POST" }).catch(() => {}); return loadHood(); }
+  if (t.dataset.goto) {
+    $("dlg").close(); room = t.dataset.goroom; location.hash = room; lastJson = ""; await loadRooms(); await loadMessages(true);
+    const el = document.querySelector(`.msg[data-id="${t.dataset.goto}"]`);
+    if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); }
+    return;
+  }
   if (t.dataset.watch) { t.disabled = true; t.textContent = "Checking…"; await api("/api/watchers/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic: t.dataset.watch }) }).catch(() => {}); return loadHood(); }
   if (t.dataset.room) { room = t.dataset.room; location.hash = room; lastJson = ""; setReply(null); await loadRooms(); await loadMessages(true); }
   else if (t.dataset.reply) setReply(+t.dataset.reply);
   else if (t.dataset.vote) { await api(`/api/messages/${t.dataset.mid}/vote?up=${t.dataset.vote === "up"}`, { method: "POST" }); loadMessages(); }
   else if (t.dataset.cluster) {
     const c = await api("/api/clusters/" + t.dataset.cluster);
-    dlgQuestion = c.question;
+    dlgQuestion = c.question; dlgSend = false; $("dlgAsk").textContent = "Ask this in the room";
     const others = (c.variants || []).filter((v) => v !== c.question);
     $("dlgBody").innerHTML = `<h3>${esc(c.question)}</h3>
       <span class="pill reused">Asked ${c.ask_count} times</span><span class="pill plain">${esc(c.topic)}</span>
       <div class="md">${md(c.answer)}</div>${sourcesHtml(c.sources)}
       ${others.length ? `<details><summary>Also asked as</summary><ul>${others.map((v) => `<li>${esc(v)}</li>`).join("")}</ul></details>` : ""}`;
     $("dlgBody").querySelectorAll(".md a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
-    $("dlg").showModal();
+    if (!$("dlg").open) $("dlg").showModal();
   }
 });
 

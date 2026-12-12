@@ -172,6 +172,68 @@ def chat_reply(message: str, context: str) -> str:
     return "\n".join(b.text for b in response.content if b.type == "text").strip() or "I'm here."
 
 
+SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answer_ids": {"type": "array", "items": {"type": "integer"}},
+        "message_ids": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["answer_ids", "message_ids"],
+    "additionalProperties": False,
+}
+
+
+def search_existing(query: str) -> dict:
+    """The cheap path: the small model searches saved answers and room messages. No web search."""
+    saved = db.rows("SELECT id, question FROM clusters ORDER BY ask_count DESC, id DESC LIMIT 300")
+    msgs = db.rows(
+        "SELECT id, room, author, body FROM messages WHERE is_agent=0 AND pending=0 ORDER BY id DESC LIMIT 200"
+    )
+    for m in msgs:
+        m["body"] = m["body"][:240]
+    out = {"answers": [], "messages": [], "searched": {"answers": len(saved), "messages": len(msgs)}}
+    if not saved and not msgs:
+        return out
+    system = (
+        f"You search what a {CITY} community chat already knows, before any web search is run. Match by "
+        "meaning, not wording.\n"
+        "- answer_ids: ids of saved questions whose saved answer would answer the query, best first, at most 3. "
+        "Only include real matches for the same information need.\n"
+        "- message_ids: ids of chat messages from residents that are clearly about the same subject and "
+        "would help the asker, best first, at most 5.\n"
+        "Return empty lists when nothing fits. Do not stretch."
+    )
+    user = (
+        f"Saved questions:\n{json.dumps(saved, ensure_ascii=False)}\n\n"
+        f"Chat messages:\n{json.dumps(msgs, ensure_ascii=False)}\n\nQuery: {query}"
+    )
+    r = _json_call(system, user, SEARCH_SCHEMA)
+    by_id = {m["id"]: m for m in msgs}
+    known = {s["id"] for s in saved}
+    for i in r["answer_ids"][:3]:
+        if i in known:
+            c = db.row("SELECT id, question, topic, ask_count FROM clusters WHERE id=?", (i,))
+            out["answers"].append(c)
+    out["messages"] = [by_id[i] for i in r["message_ids"][:5] if i in by_id]
+    return out
+
+
+def digest(facts: str) -> str:
+    response = _create(
+        model=TRIAGE_MODEL,
+        max_tokens=1500,
+        system=(
+            f"You are @tlanta, the shared city agent for {CITY}. Write today's roundup for the #general room "
+            "from the facts given, in short Markdown: a one-line opener, then 3 to 6 bullets on what residents "
+            "asked about most (with counts), then one line on anything the source watchers flagged. Use only "
+            "the facts given. No web links. Under 140 words."
+        ),
+        messages=[{"role": "user", "content": facts}],
+        output_config={"effort": "low"},
+    )
+    return "\n".join(b.text for b in response.content if b.type == "text").strip()
+
+
 # ---------- 2. answer with Tavily tools ----------
 
 
