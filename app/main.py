@@ -20,6 +20,9 @@ from . import agent, db, worker  # noqa: E402
 app = FastAPI(title="ATLas")
 db.init()
 STATIC = Path(__file__).parent / "static"
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 class Ask(BaseModel):
@@ -248,6 +251,41 @@ def post_message(room: str, body: Post):
 def vote(message_id: int, up: bool = True):
     db.execute(f"UPDATE messages SET {'up' if up else 'down'}={'up' if up else 'down'}+1 WHERE id=? AND is_agent=1", (message_id,))
     return db.row("SELECT up, down FROM messages WHERE id=?", (message_id,))
+
+
+@app.get("/api/hood")
+def hood():
+    """Live view of the always-on parts: inbox events with their steps, watchers and cache hits."""
+    events = db.rows(
+        "SELECT i.id, i.room, i.status, i.error, i.created_at, i.done_at, m.author, m.body "
+        "FROM inbox i JOIN messages m ON m.id=i.message_id ORDER BY i.id DESC LIMIT 12"
+    )
+    for e in events:
+        e["body"] = e["body"][:160]
+        e["steps"] = db.rows("SELECT kind, text, created_at FROM inbox_steps WHERE inbox_id=? ORDER BY id", (e["id"],))
+    hits = db.rows(
+        "SELECT a.question asked, a.created_at, c.question, c.ask_count FROM asks a JOIN clusters c ON c.id=a.cluster_id "
+        "WHERE a.reused=1 ORDER BY a.id DESC LIMIT 6"
+    )
+    counts = {r["status"]: r["n"] for r in db.rows("SELECT status, COUNT(*) n FROM inbox GROUP BY status")}
+    memory = db.rows(
+        "SELECT c.id, c.question, c.topic, c.ask_count, c.stale, "
+        "(SELECT COUNT(*) FROM sources s WHERE s.cluster_id=c.id) sources, "
+        "(SELECT GROUP_CONCAT(DISTINCT a.room) FROM asks a WHERE a.cluster_id=c.id AND a.room IS NOT NULL) rooms "
+        "FROM clusters c ORDER BY c.ask_count DESC, c.updated_at DESC LIMIT 40"
+    )
+    return {"events": events, "watchers": worker.watchers(), "hits": hits, "counts": counts, "memory": memory,
+            "interval": worker.WATCH_INTERVAL, "model": agent.MODEL, "triage_model": agent.TRIAGE_MODEL}
+
+
+class Watch(BaseModel):
+    topic: str
+
+
+@app.post("/api/watchers/run")
+def watcher_run(body: Watch):
+    worker.run_watcher(body.topic)
+    return {"watchers": worker.watchers()}
 
 
 @app.get("/")

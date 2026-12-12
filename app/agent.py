@@ -19,7 +19,8 @@ from tavily import TavilyClient
 from . import db
 
 CITY = os.getenv("CITY", "Atlanta")
-MODEL = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
+MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5")  # answers
+TRIAGE_MODEL = os.getenv("TRIAGE_MODEL", "claude-haiku-5-5")  # triage and semantic matching
 EXTRACT_CHARS = 8000
 
 TOOLS = [
@@ -62,7 +63,7 @@ TOOLS = [
 
 _claude: Anthropic | None = None
 _tavily: TavilyClient | None = None
-_use_fallbacks = True
+_no_fallbacks: set[str] = set()
 
 
 def claude() -> Anthropic:
@@ -81,22 +82,21 @@ def tavily() -> TavilyClient:
 
 def _create(**kwargs):
     """messages.create with server-side refusal fallbacks; drops them if this SDK or account rejects them."""
-    global _use_fallbacks
-    if _use_fallbacks:
+    model = kwargs["model"]
+    if "haiku" not in model and model not in _no_fallbacks:
         try:
             return claude().beta.messages.create(
                 betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
             )
-        except (TypeError, anthropic.BadRequestError) as exc:
-            if isinstance(exc, anthropic.BadRequestError) and "fallback" not in str(exc).lower():
-                raise
-            _use_fallbacks = False
+        except (TypeError, anthropic.BadRequestError):
+            # retry once without fallbacks; a request that is bad for another reason fails again below
+            _no_fallbacks.add(model)
     return claude().messages.create(**kwargs)
 
 
 def _json_call(system: str, user: str, schema: dict) -> dict:
     response = _create(
-        model=MODEL,
+        model=TRIAGE_MODEL,
         max_tokens=4000,
         system=system,
         messages=[{"role": "user", "content": user}],
@@ -159,7 +159,7 @@ def triage(message: str, context: str = "") -> dict:
 def chat_reply(message: str, context: str) -> str:
     """A short conversational reply for mentions that are not questions."""
     response = _create(
-        model=MODEL,
+        model=TRIAGE_MODEL,
         max_tokens=1000,
         system=(
             f"You are @tlanta, a friendly shared AI agent in a public {CITY} community chat. Reply in one or "

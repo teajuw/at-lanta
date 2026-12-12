@@ -71,6 +71,13 @@ CREATE TABLE IF NOT EXISTS inbox (
     created_at REAL NOT NULL,
     done_at REAL
 );
+CREATE TABLE IF NOT EXISTS inbox_steps (
+    id INTEGER PRIMARY KEY,
+    inbox_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cluster_entities (
     cluster_id INTEGER NOT NULL,
     entity_id INTEGER NOT NULL,
@@ -95,6 +102,10 @@ def conn():
 def init() -> None:
     with conn() as c:
         c.executescript(SCHEMA)
+        try:  # added after the first version; older databases get the column here
+            c.execute("ALTER TABLE asks ADD COLUMN room TEXT")
+        except sqlite3.OperationalError:
+            pass
 
 
 def rows(sql: str, args: tuple = ()) -> list[dict]:
@@ -116,10 +127,10 @@ def now() -> float:
     return time.time()
 
 
-def log_ask(cluster_id: int | None, question: str, reused: bool) -> None:
+def log_ask(cluster_id: int | None, question: str, reused: bool, room: str | None = None) -> None:
     execute(
-        "INSERT INTO asks (cluster_id, question, reused, created_at) VALUES (?,?,?,?)",
-        (cluster_id, question, int(reused), now()),
+        "INSERT INTO asks (cluster_id, question, reused, created_at, room) VALUES (?,?,?,?,?)",
+        (cluster_id, question, int(reused), now(), room),
     )
 
 
