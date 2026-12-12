@@ -250,6 +250,35 @@ def vote(message_id: int, up: bool = True):
     return db.row("SELECT up, down FROM messages WHERE id=?", (message_id,))
 
 
+@app.get("/api/hood")
+def hood():
+    """Live view of the always-on parts: inbox events with their steps, watchers and cache hits."""
+    events = db.rows(
+        "SELECT i.id, i.room, i.status, i.error, i.created_at, i.done_at, m.author, m.body "
+        "FROM inbox i JOIN messages m ON m.id=i.message_id ORDER BY i.id DESC LIMIT 12"
+    )
+    for e in events:
+        e["body"] = e["body"][:160]
+        e["steps"] = db.rows("SELECT kind, text, created_at FROM inbox_steps WHERE inbox_id=? ORDER BY id", (e["id"],))
+    hits = db.rows(
+        "SELECT a.question asked, a.created_at, c.question, c.ask_count FROM asks a JOIN clusters c ON c.id=a.cluster_id "
+        "WHERE a.reused=1 ORDER BY a.id DESC LIMIT 6"
+    )
+    counts = {r["status"]: r["n"] for r in db.rows("SELECT status, COUNT(*) n FROM inbox GROUP BY status")}
+    return {"events": events, "watchers": worker.watchers(), "hits": hits, "counts": counts,
+            "interval": worker.WATCH_INTERVAL, "model": agent.MODEL}
+
+
+class Watch(BaseModel):
+    topic: str
+
+
+@app.post("/api/watchers/run")
+def watcher_run(body: Watch):
+    worker.run_watcher(body.topic)
+    return {"watchers": worker.watchers()}
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")

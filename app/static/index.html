@@ -22,7 +22,7 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
-  .app { display: grid; grid-template-columns: 230px minmax(0, 1fr) 360px; height: 100vh; }
+  .app { display: grid; grid-template-columns: 230px minmax(0, 1fr) 400px; height: 100vh; }
   @media (max-width: 1000px) { .app { grid-template-columns: 190px minmax(0, 1fr); } .board { display: none; } }
   @media (max-width: 640px) { .app { grid-template-columns: 1fr; } .rail { display: none; } }
 
@@ -87,7 +87,36 @@
   .hint code { color: var(--accent); font-weight: 600; cursor: pointer; }
   .empty { color: var(--muted); text-align: center; margin-top: 15vh; }
 
-  .board { border-left: 1px solid var(--line); padding: 18px 18px; overflow-y: auto; height: 100vh; }
+  .board { border-left: 1px solid var(--line); padding: 12px 18px 18px; overflow-y: auto; height: 100vh; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 14px; background: var(--line); border-radius: 10px; padding: 3px; }
+  .tabs button { flex: 1; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; border: 0; border-radius: 8px; padding: 6px; background: none; color: var(--muted); }
+  .tabs button.on { background: var(--panel); color: var(--ink); }
+  .hood h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 6px; }
+  .hood h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .ev { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel); font-size: 13px; }
+  .ev.running { border-color: var(--accent); }
+  .ev-top { display: flex; gap: 6px; align-items: center; }
+  .ev-top .src { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+  .ev-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .st { font: 11px ui-monospace, Menlo, monospace; padding: 1px 7px; border-radius: 6px; font-weight: 600; }
+  .st.pending { background: var(--warn-soft); color: var(--warn); }
+  .st.processing { background: var(--accent-soft); color: var(--accent); animation: pulse 1s infinite; }
+  .st.done { background: var(--good-soft); color: var(--good); }
+  .st.failed { background: var(--warn-soft); color: var(--warn); }
+  .steps { margin: 5px 0 0; padding: 0; list-style: none; font: 12px/1.45 ui-monospace, Menlo, monospace; color: var(--muted); }
+  .steps li { overflow-wrap: anywhere; padding-left: 14px; text-indent: -14px; }
+  .steps li::before { content: "› "; color: var(--accent); }
+  .steps li.reused { color: var(--good); } .steps li.error { color: var(--warn); }
+  .w { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel); font-size: 13px; }
+  .w-top { display: flex; align-items: center; gap: 8px; }
+  .w-top b { flex: 1; }
+  .w-top .cd { font: 13px ui-monospace, Menlo, monospace; color: var(--accent); }
+  .w button { font: inherit; font-size: 12px; cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 7px; padding: 1px 8px; }
+  .w small { color: var(--muted); display: block; margin-top: 2px; overflow-wrap: anywhere; }
+  .hit { font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .hit small { color: var(--good); font-weight: 600; }
+  .flow { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .flow b { color: var(--accent); }
   .board h2 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.01em; }
   .stats { display: flex; gap: 16px; margin: 10px 0 16px; }
   .stat { font-size: 12px; color: var(--muted); }
@@ -139,6 +168,9 @@
   </section>
 
   <aside class="board">
+    <div class="tabs"><button id="tabBoard" class="on">Trending</button><button id="tabHood">Under the hood</button></div>
+    <div id="hood" class="hood" style="display:none"></div>
+    <div id="boardWrap">
     <h2>What <span id="city">Atlanta</span> is asking <span style="color:var(--accent)">@tlanta</span></h2>
     <div class="note">Built from the questions in every room.</div>
     <div class="stats">
@@ -147,6 +179,7 @@
       <div class="stat"><b id="sReused">0</b>reused</div>
     </div>
     <div id="board"><div class="note">No questions yet. Mention @tlanta in a room to start.</div></div>
+    </div>
   </aside>
 </div>
 
@@ -174,9 +207,9 @@ async function loadRooms() {
   ROOMS = await api("/api/rooms");
   if (!ROOMS.find((r) => r.id === room)) room = ROOMS[0].id;
   $("rooms").innerHTML = ROOMS.map((r) => `
-    <div class="room${r.id === room ? " active" : ""}" data-room="${r.id}"><b># ${esc(r.name)}</b><small>${esc(r.about)}</small></div>`).join("");
+    <div class="room${r.id === room ? " active" : ""}" data-room="${r.id}"><b># ${esc(r.name.toLowerCase().replace(/ /g, "-"))}</b><small>${esc(r.about)}</small></div>`).join("");
   const cur = ROOMS.find((r) => r.id === room);
-  $("roomName").textContent = "# " + cur.name; $("roomAbout").textContent = cur.about;
+  $("roomName").textContent = "# " + cur.name.toLowerCase().replace(/ /g, "-"); $("roomAbout").textContent = cur.about;
 }
 
 function sourcesHtml(list) {
@@ -248,6 +281,42 @@ async function loadBoard() {
     </div>`).join("");
 }
 
+let hoodOn = localStorage.getItem("atlanta-hood") === "1", HOOD = null, hoodAt = 0;
+function setTab(hood) {
+  hoodOn = hood; localStorage.setItem("atlanta-hood", hood ? "1" : "0");
+  $("hood").style.display = hood ? "block" : "none"; $("boardWrap").style.display = hood ? "none" : "block";
+  $("tabHood").classList.toggle("on", hood); $("tabBoard").classList.toggle("on", !hood);
+  if (hood) loadHood().catch(() => {});
+}
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const LABEL = { pending: "pending", processing: "running", done: "done", failed: "failed" };
+function renderHood() {
+  if (!HOOD) return;
+  const h = HOOD, drift = Math.round((Date.now() - hoodAt) / 1000), c = h.counts;
+  $("hood").innerHTML = `
+    <div class="flow"><b>@mention</b> → inbox → triage → <b>cache hit</b> or <b>Tavily search</b> → reply in room → saved<br>
+      timers → watchers re-read sources → stale answers refresh<br>model: ${esc(h.model)}</div>
+    <h3>Inbox <small>· ${c.pending || 0} pending · ${c.processing || 0} running · ${c.done || 0} done${c.failed ? ` · ${c.failed} failed` : ""}</small></h3>
+    ${h.events.length ? h.events.map((e, i) => `
+      <div class="ev${e.status === "processing" ? " running" : ""}">
+        <div class="ev-top"><span class="st ${e.status}">${LABEL[e.status]}</span><b>${esc(e.author)}</b>
+          <span class="src">#${esc(e.room)}${e.done_at ? ` · ${(e.done_at - e.created_at).toFixed(1)}s` : ""}</span></div>
+        <div class="ev-q">${esc(e.body)}</div>
+        ${e.steps.length && (i < 3 || e.status === "processing") ? `<ul class="steps">${e.steps.map((s) => `<li class="${esc(s.kind)}">${esc(s.text)}</li>`).join("")}</ul>` : ""}
+      </div>`).join("") : '<div class="note">Empty. Mention @tlanta in a room and watch the event arrive.</div>'}
+    <h3>Watchers <small>· one timer per top topic, every ${mmss(h.interval)}</small></h3>
+    ${h.watchers.length ? h.watchers.map((w) => `
+      <div class="w"><div class="w-top"><b>Watching: ${esc(w.topic)}</b>
+        <span class="cd">${w.running ? "checking…" : "next check " + mmss(Math.max(0, w.next_in - drift))}</span>
+        <button data-watch="${esc(w.topic)}"${w.running ? " disabled" : ""}>Run now</button></div>
+        <small>${esc(w.last)}${w.last_at ? " · " + time(w.last_at) : ""}</small></div>`).join("")
+      : '<div class="note">Watchers start once there are saved answers.</div>'}
+    <h3>Cache hits <small>· questions answered from shared memory</small></h3>
+    ${h.hits.length ? h.hits.map((x) => `<div class="hit">${esc(x.asked)}<br><small>reused "${esc(x.question)}" · asked ${x.ask_count}×</small></div>`).join("")
+      : '<div class="note">None yet. Ask something a second time in different words.</div>'}`;
+}
+async function loadHood() { HOOD = await api("/api/hood"); hoodAt = Date.now(); renderHood(); }
+
 function setReply(id) {
   replyTo = id;
   const m = MSGS.find((x) => x.id === id);
@@ -280,8 +349,9 @@ document.addEventListener("click", async (e) => {
   const head = e.target.closest(".topic-head");
   if (head) { const el = head.parentElement, n = el.dataset.topic; el.classList.toggle("open") ? openTopics.add(n) : openTopics.delete(n); return; }
   if (e.target.id === "cancelReply") return setReply(null);
-  const t = e.target.closest("[data-room],[data-reply],[data-vote],[data-cluster]");
+  const t = e.target.closest("[data-room],[data-reply],[data-vote],[data-cluster],[data-watch]");
   if (!t) return;
+  if (t.dataset.watch) { t.disabled = true; t.textContent = "Checking…"; await api("/api/watchers/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic: t.dataset.watch }) }).catch(() => {}); return loadHood(); }
   if (t.dataset.room) { room = t.dataset.room; location.hash = room; lastJson = ""; setReply(null); await loadRooms(); await loadMessages(true); }
   else if (t.dataset.reply) setReply(+t.dataset.reply);
   else if (t.dataset.vote) { await api(`/api/messages/${t.dataset.mid}/vote?up=${t.dataset.vote === "up"}`, { method: "POST" }); loadMessages(); }
@@ -302,6 +372,9 @@ document.addEventListener("click", async (e) => {
   await loadRooms(); await loadMessages(true); loadBoard().catch(() => {});
   setInterval(() => loadMessages().catch(() => {}), 1500);
   setInterval(() => loadBoard().catch(() => {}), 4000);
+  $("tabBoard").addEventListener("click", () => setTab(false)); $("tabHood").addEventListener("click", () => setTab(true));
+  setTab(hoodOn);
+  setInterval(() => { if (hoodOn && !document.querySelector("#hood button:disabled")) loadHood().catch(() => {}); }, 1000);
 })();
 </script>
 </body>

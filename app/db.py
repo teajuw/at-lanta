@@ -71,6 +71,13 @@ CREATE TABLE IF NOT EXISTS inbox (
     created_at REAL NOT NULL,
     done_at REAL
 );
+CREATE TABLE IF NOT EXISTS inbox_steps (
+    id INTEGER PRIMARY KEY,
+    inbox_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cluster_entities (
     cluster_id INTEGER NOT NULL,
     entity_id INTEGER NOT NULL,
