@@ -1,0 +1,87 @@
+{
+  "note": "Demo seed for the @tlanta rooms. Every persona is fictional. Topics come from Atlanta news in the two weeks before 2026-12-12 (see research_sources). Messages that mention @tlanta are meant to be answered live by the agent, so reuse counts are real.",
+  "personas": [
+    {"id": "wanda", "display_name": "WestEndWanda", "backstory": "Renter in West End for six years, rides MARTA from West End station, tracks her water bill closely after a surprise charge.", "fictional": true},
+    {"id": "dana", "display_name": "DecaturDoughDana", "backstory": "Owns a small bakery near Decatur Square, eight employees, always chasing permits and grants.", "fictional": true},
+    {"id": "marcus", "display_name": "MechanicsvilleMarcus", "backstory": "Barber with a two-chair shop in Mechanicsville, inside the stadium radius, burned by a boil-water day in the fall.", "fictional": true},
+    {"id": "priya", "display_name": "PriyaOnPonce", "backstory": "Georgia State grad student in Old Fourth Ward, bikes the BeltLine, goes to council meetings for a policy class.", "fictional": true},
+    {"id": "earl", "display_name": "CascadeEarl", "backstory": "Retired bus mechanic and block captain in Cascade Heights, checks on older neighbors when it freezes.", "fictional": true},
+    {"id": "lupe", "display_name": "BuHiLupe", "backstory": "Runs a family taqueria on Buford Highway, bilingual, asks practical questions about licenses and inspections.", "fictional": true},
+    {"id": "tasha", "display_name": "EastPointTasha", "backstory": "Night-shift nurse in East Point, commutes on the Red Line, mom of two.", "fictional": true},
+    {"id": "glen", "display_name": "GrantParkGlen", "backstory": "Homeowner and neighborhood association volunteer in Grant Park, reads every agenda.", "fictional": true},
+    {"id": "kofi", "display_name": "KirkwoodKofi", "backstory": "Opening a coffee cart in Kirkwood next spring, first-time business owner.", "fictional": true},
+    {"id": "june", "display_name": "ReynoldstownJune", "backstory": "New to Atlanta from Ohio, lives in Reynoldstown, has never seen an ice storm in the South.", "fictional": true}
+  ],
+  "rooms": [
+    {
+      "slug": "town-hall",
+      "name": "Town Hall",
+      "messages": [
+        {"id": "th1", "persona": "glen", "reply_to": null, "minutes_ago": 190, "text": "Council passed the surveillance tech ordinance Monday, 14-0. Flock cameras now go through a review panel and APD has to do monthly audits."},
+        {"id": "th2", "persona": "priya", "reply_to": "th1", "minutes_ago": 184, "text": "I was there for class. The ACLU of Georgia was outside asking them to vote no on that draft, so I'm not sure the guardrails are as strong as they sound."},
+        {"id": "th3", "persona": "priya", "reply_to": "th1", "minutes_ago": 181, "text": "@tlanta what does the new Atlanta surveillance technology ordinance actually require for Flock cameras, and who sits on the review panel?"},
+        {"id": "th4", "persona": "wanda", "reply_to": null, "minutes_ago": 150, "text": "Different topic. My water bill came in at almost double and nothing changed at my place. Has anyone fought one of these with Watershed and won?"},
+        {"id": "th5", "persona": "earl", "reply_to": "th4", "minutes_ago": 146, "text": "Took me three months last year. Get a meter reread on the record first, before you pay anything extra."},
+        {"id": "th6", "persona": "wanda", "reply_to": "th4", "minutes_ago": 143, "text": "@tlanta how do I dispute a high water bill with Atlanta Watershed Management?"},
+        {"id": "th7", "persona": "tasha", "reply_to": null, "minutes_ago": 95, "text": "@tlanta when do the new MARTA trains start running and which lines get them first?"},
+        {"id": "th8", "persona": "glen", "reply_to": "th7", "minutes_ago": 90, "text": "I heard the first ride is Tuesday out of Avondale. They were supposed to be here before the World Cup, so I'll believe it when I'm on one."}
+      ]
+    },
+    {
+      "slug": "main-street",
+      "name": "Main Street",
+      "messages": [
+        {"id": "ms1", "persona": "kofi", "reply_to": null, "minutes_ago": 175, "text": "First-timer here. I want a coffee cart running in Kirkwood by spring and I can't tell which office I even start with."},
+        {"id": "ms2", "persona": "lupe", "reply_to": "ms1", "minutes_ago": 170, "text": "Start early, the health permit took us longer than the license. Y si necesitas ayuda en español, pregunta, the city has people for that."},
+        {"id": "ms3", "persona": "kofi", "reply_to": "ms1", "minutes_ago": 166, "text": "@tlanta what licenses and permits do I need to run a mobile coffee cart in the City of Atlanta?"},
+        {"id": "ms4", "persona": "marcus", "reply_to": null, "minutes_ago": 130, "text": "My shop's water bill doubled this month and I only have two chairs and one sink. Something is off with that meter."},
+        {"id": "ms5", "persona": "marcus", "reply_to": "ms4", "minutes_ago": 127, "text": "@tlanta my water bill from the city is way too high, how do I contest it?"},
+        {"id": "ms6", "persona": "dana", "reply_to": "ms4", "minutes_ago": 120, "text": "Same thing hit the bakery after the boil-water advisory in October. I lost a full day of sales on top of it."},
+        {"id": "ms7", "persona": "dana", "reply_to": null, "minutes_ago": 70, "text": "@tlanta are there any grants open right now for small businesses in Atlanta or Decatur?"},
+        {"id": "ms8", "persona": "marcus", "reply_to": "ms7", "minutes_ago": 64, "text": "Look at Showcase Atlanta if you're near the stadium. They did a digital marketing grant for shops within a mile and a half of Mercedes-Benz."}
+      ]
+    },
+    {
+      "slug": "ready",
+      "name": "Ready for Anything",
+      "messages": [
+        {"id": "rd1", "persona": "june", "reply_to": null, "minutes_ago": 160, "text": "I moved here from Ohio and everyone keeps warning me about ice. Is it really that bad? We drove in snow all winter back home."},
+        {"id": "rd2", "persona": "earl", "reply_to": "rd1", "minutes_ago": 155, "text": "It's the ice, not the snow. Rain falls, temperature drops, and the bridges glaze over. January's storm had half my street without power."},
+        {"id": "rd3", "persona": "tasha", "reply_to": "rd1", "minutes_ago": 151, "text": "Keep a blanket, a charger and water in your car. I got stuck coming off a night shift once and that's all I had."},
+        {"id": "rd4", "persona": "june", "reply_to": "rd2", "minutes_ago": 147, "text": "@tlanta what should I have at home and in my car before an ice storm in Atlanta?"},
+        {"id": "rd5", "persona": "earl", "reply_to": null, "minutes_ago": 110, "text": "I check on four older neighbors when it drops below freezing. Two of them have heat that can't keep up. @tlanta where are the warming centers in Atlanta when it freezes, and how do I find out if they're open?"},
+        {"id": "rd6", "persona": "wanda", "reply_to": null, "minutes_ago": 60, "text": "@tlanta what do I do if Atlanta issues a boil water advisory, and how will I know my address is in it?"},
+        {"id": "rd7", "persona": "marcus", "reply_to": "rd6", "minutes_ago": 55, "text": "Good question. In October I only found out because a customer told me. I'd been rinsing clippers with tap water all morning."}
+      ]
+    },
+    {
+      "slug": "general",
+      "name": "General",
+      "messages": [
+        {"id": "gn1", "persona": "priya", "reply_to": null, "minutes_ago": 140, "text": "Rode the Northwest Trail detour this morning. Construction is really moving. Anyone know when that segment opens?"},
+        {"id": "gn2", "persona": "glen", "reply_to": "gn1", "minutes_ago": 135, "text": "They broke ground in September and the whole loop is supposed to be done by 2030. Council also backed rail on the full 22 miles, which I did not expect."},
+        {"id": "gn3", "persona": "priya", "reply_to": "gn1", "minutes_ago": 131, "text": "@tlanta what is the latest on BeltLine construction and the light rail plan?"},
+        {"id": "gn4", "persona": "june", "reply_to": null, "minutes_ago": 100, "text": "Do the new MARTA gates take a regular credit card tap now? I still have an old Breeze card from when I visited."},
+        {"id": "gn5", "persona": "tasha", "reply_to": "gn4", "minutes_ago": 96, "text": "They do, all the stations switched last month. Heads up, they're checking fares on the platform now and the emergency exits are locked."},
+        {"id": "gn6", "persona": "lupe", "reply_to": null, "minutes_ago": 50, "text": "@tlanta which MARTA lines are getting the new railcars, and what day do they start?"},
+        {"id": "gn7", "persona": "kofi", "reply_to": null, "minutes_ago": 30, "text": "A guy who sleeps near my cart spot asked me this and I didn't know. @tlanta where can someone go to get warm overnight in Atlanta when temperatures drop below freezing?"}
+      ]
+    }
+  ],
+  "duplicate_groups": [
+    {"topic": "Disputing a high water bill", "message_ids": ["th6", "ms5"]},
+    {"topic": "New MARTA trains", "message_ids": ["th7", "gn6"]},
+    {"topic": "Warming centers", "message_ids": ["rd5", "gn7"]}
+  ],
+  "research_sources": [
+    "https://atlantanewsfirst.com/2026/12/07/atlanta-city-council-approves-flock-oversight-measure",
+    "https://www.atlantanewsfirst.com/2026/12/09/marta-debut-new-railcars-next-week/",
+    "https://www.fox5atlanta.com/news/marta-add-fare-inspections-lock-emergency-exit-doors",
+    "https://www.atlantanewsfirst.com/2026/11/13/martas-new-tap-to-pay-faregates-will-be-operational-all-38-train-stations-friday/",
+    "https://www.gpb.org/news/2026/12/10/winter-weather-coming-heres-how-prepare",
+    "https://www.atlantanewsfirst.com/2026/10/12/south-fulton-surrounding-cities-under-boil-water-advisory/",
+    "https://www.atlantanewsfirst.com/2026/09/10/atlanta-beltline-breaks-ground-northwest-trail-segment-moving-closer-2030-finish-line/",
+    "https://www.atlantanewsfirst.com/2026/09/21/atlanta-city-council-backs-light-rail-along-full-22-mile-beltline-loop/",
+    "https://www.atlantaga.gov/Home/Components/News/News/15712/672"
+  ]
+}
