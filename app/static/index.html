@@ -169,6 +169,12 @@
   .dlg-actions button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 9px; padding: 6px 12px; }
 
   button.voted { border-color: var(--accent) !important; background: var(--accent-soft) !important; color: var(--accent) !important; font-weight: 600; }
+  /* answer tags sit quietly on the Reply row */
+  .tools { flex-wrap: wrap; align-items: center; }
+  .tags { font-size: 12px; color: var(--muted); margin-left: 6px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
+  .tags i { font-style: normal; opacity: .6; }
+  .tags .pill { background: none; border: 0; padding: 0; margin: 0; font-size: 12px; font-weight: 400; color: var(--muted); border-radius: 0; white-space: normal; }
+  .tags .pill.reused { color: var(--good); } .tags .pill.fresh { color: var(--accent); } .tags .pill.stale { color: var(--warn); }
   .jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
   .jump button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 99px; padding: 3px 10px; }
   .jump button:hover { border-color: var(--accent); color: var(--accent); }
@@ -333,12 +339,13 @@ function msgHtml(m) {
     `<div class="res" data-goto="${r.id}" data-goroom="${esc(r.room)}"><small>#${esc(r.room)} · ${esc(r.author)}</small><br>${human(r.body)}</div>`).join("")}</details>` : "";
   return `
     <div class="msg agent" data-id="${m.id}">${parent}
-      <span class="who">@tlanta</span><span class="when">${time(m.created_at)}</span> ${pills.join("")}
+      <span class="who">@tlanta</span><span class="when">${time(m.created_at)}</span>
       <div class="md">${md(m.body)}</div>
       ${sourcesHtml(k.sources)}${related}
       <div class="tools">
         <button data-reply="${m.id}">Reply</button>
         ${k.cluster_id ? `<button data-vote="up" data-mid="${m.id}"${m.my_vote === 1 ? ' class="voted" aria-pressed="true"' : ""}>👍 ${m.up || ""}</button><button data-vote="down" data-mid="${m.id}"${m.my_vote === -1 ? ' class="voted" aria-pressed="true"' : ""}>👎 ${m.down || ""}</button>` : ""}
+        ${pills.length ? `<span class="tags">${pills.join('<i>·</i>')}</span>` : ""}
       </div>
     </div>`;
 }
