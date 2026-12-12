@@ -40,8 +40,13 @@ def wait_for_agent(slug):
     return False
 
 
+live = {r["id"] for r in call("/api/rooms")}
+for room in SEED["rooms"]:
+    if room["slug"] not in live:
+        print(f"Skipping {room['slug']}: the server has no room with that id.")
+
 names = {p["id"]: p["display_name"] for p in SEED["personas"]}
-queue = [(m["minutes_ago"], i, room["slug"], m) for room in SEED["rooms"] for i, m in enumerate(room["messages"])]
+queue = [(m["minutes_ago"], i, room["slug"], m) for room in SEED["rooms"] if room["slug"] in live for i, m in enumerate(room["messages"])]
 queue.sort(key=lambda q: (-q[0], q[1]))
 posted = {}  # seed id -> server message id
 
