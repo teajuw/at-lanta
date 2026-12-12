@@ -95,8 +95,9 @@
   .composer { border-top: 1px solid var(--line); padding: 10px 20px 16px; }
   #replying { font-size: 13px; color: var(--muted); margin-bottom: 6px; display: none; }
   #replying button { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
-  .composer form { display: flex; gap: 8px; }
-  .composer textarea { resize: none; height: 44px; }
+  .composer form { display: flex; gap: 8px; align-items: flex-end; }
+  .composer button.primary { height: 42px; flex: none; }
+  .composer textarea { resize: none; height: 42px; min-height: 42px; max-height: 152px; overflow-y: hidden; line-height: 1.5; display: block; }
   button.primary { font: inherit; cursor: pointer; background: var(--accent); border: 1px solid var(--accent); color: #fff; border-radius: 9px; padding: 0 18px; font-weight: 600; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .hint code { color: var(--accent); font-weight: 600; cursor: pointer; }
@@ -210,7 +211,7 @@
     <div class="composer">
       <div id="replying"></div>
       <form id="form">
-        <textarea id="body" placeholder="Message the room. Mention @tlanta, or reply to one of its answers, to ask the agent."></textarea>
+        <textarea id="body" rows="1" placeholder="Message the channel, or mention @tlanta"></textarea>
         <button class="primary">Send</button>
       </form>
       <div class="hint">Everyone in the room sees every message. Type <code id="insertMention">@tlanta</code> to ask the agent. Its answers are saved and reused across the city.</div>
@@ -265,6 +266,7 @@ async function loadRooms() {
     <div class="room${r.id === room ? " active" : ""}" data-room="${r.id}"><b># ${esc(r.name.toLowerCase().replace(/ /g, "-"))}</b><small>${esc(r.about)}</small></div>`).join("");
   $("roomSelect").innerHTML = ROOMS.map((r) => `<option value="${r.id}"${r.id === room ? " selected" : ""}># ${esc(r.name.toLowerCase().replace(/ /g, "-"))}</option>`).join("");
   const cur = ROOMS.find((r) => r.id === room);
+  $("body").placeholder = `Message #${cur.name.toLowerCase().replace(/ /g, "-")}, or mention @tlanta`;
   $("roomName").textContent = "# " + cur.name.toLowerCase().replace(/ /g, "-"); $("roomAbout").textContent = cur.about;
 }
 
@@ -444,18 +446,25 @@ async function send() {
   let name = $("name").value.trim();
   if (!name && MOBILE.matches) name = (prompt("Pick a display name for the chat") || "").trim().slice(0, 40);
   if (!name) { name = "Neighbor " + Math.floor(100 + Math.random() * 900); $("name").value = name; localStorage.setItem("atlanta-name", name); }
-  $("body").value = "";
+  $("body").value = ""; growBody();
   try {
     await api(`/api/rooms/${room}/messages`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ author: name, body: text, reply_to: replyTo }) });
     setReply(null);
     await loadMessages(true);
-  } catch (e) { $("body").value = text; alert(e.message); }
+  } catch (e) { $("body").value = text; growBody(); alert(e.message); }
 }
 
 $("form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
+// the message box grows with its text, up to about six lines, and only then scrolls
+function growBody() {
+  const b = $("body"); b.style.height = "auto";
+  const full = b.scrollHeight + 2, max = 152;
+  b.style.height = Math.min(full, max) + "px"; b.style.overflowY = full > max ? "auto" : "hidden";
+}
+$("body").addEventListener("input", growBody);
 $("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
-$("insertMention").addEventListener("click", () => { $("body").value = "@tlanta " + $("body").value; $("body").focus(); });
+$("insertMention").addEventListener("click", () => { $("body").value = "@tlanta " + $("body").value; growBody(); $("body").focus(); });
 $("dlgClose").addEventListener("click", () => $("dlg").close());
 let whyMid = null;
 $("whySkip").addEventListener("click", () => $("whyDlg").close());
@@ -465,7 +474,7 @@ $("whySend").addEventListener("click", async () => {
   $("whyDlg").close();
 });
 $("dlgAsk").addEventListener("click", () => {
-  $("dlg").close(); $("body").value = "@tlanta " + dlgQuestion;
+  $("dlg").close(); $("body").value = "@tlanta " + dlgQuestion; growBody();
   if (dlgSend) send(); else $("body").focus();
 });
 let dlgSend = false;
@@ -536,7 +545,6 @@ document.addEventListener("click", async (e) => {
   $("tabEvals").addEventListener("click", () => setTab(false, true));
   setInterval(() => { if (evalsOn) loadEvals().catch(() => {}); }, 3000);
   setTab(hoodOn);
-  if (MOBILE.matches) $("body").placeholder = "Ask @tlanta or message the room";
   let panelOpen = !MOBILE.matches && (hoodOn && /[?&]hood/.test(location.search) || localStorage.getItem("atlanta-panel") === "1");
   const applyPanel = () => { document.querySelector(".app").classList.toggle("collapsed", !panelOpen); $("panelToggle").textContent = MOBILE.matches ? (panelOpen ? "Back to chat" : "Trending") : panelOpen ? "Hide panel" : "Show panel"; };
   $("panelToggle").addEventListener("click", () => { panelOpen = !panelOpen; localStorage.setItem("atlanta-panel", panelOpen ? "1" : "0"); applyPanel(); });
