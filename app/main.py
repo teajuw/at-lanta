@@ -114,17 +114,25 @@ def ask(body: Ask):
 
 
 @app.get("/api/board")
-def board():
-    clusters = db.rows(
-        "SELECT id, question, topic, track, ask_count, stale, version, updated_at FROM clusters ORDER BY ask_count DESC, updated_at DESC"
-    )
+def board(room: str | None = None):
+    """Trending topics. With a room, counts only the questions asked in that room."""
+    if room:
+        clusters = db.rows(
+            "SELECT c.id, c.question, c.topic, c.track, COUNT(a.id) ask_count, c.stale, c.version, c.updated_at "
+            "FROM clusters c JOIN asks a ON a.cluster_id=c.id AND a.room=? GROUP BY c.id "
+            "ORDER BY ask_count DESC, c.updated_at DESC", (room,))
+    else:
+        clusters = db.rows(
+            "SELECT id, question, topic, track, ask_count, stale, version, updated_at FROM clusters ORDER BY ask_count DESC, updated_at DESC"
+        )
     topics: dict[str, dict] = {}
     for c in clusters:
         t = topics.setdefault(c["topic"], {"topic": c["topic"], "track": c["track"], "asks": 0, "stale": 0, "questions": []})
         t["asks"] += c["ask_count"]
         t["stale"] += c["stale"]
         t["questions"].append(c)
-    stats = db.row("SELECT COUNT(*) asks, COALESCE(SUM(reused),0) reused FROM asks")
+    stats = (db.row("SELECT COUNT(*) asks, COALESCE(SUM(reused),0) reused FROM asks WHERE room=?", (room,)) if room
+             else db.row("SELECT COUNT(*) asks, COALESCE(SUM(reused),0) reused FROM asks"))
     return {
         "city": agent.CITY,
         "topics": sorted(topics.values(), key=lambda t: -t["asks"]),
@@ -354,7 +362,15 @@ def evals():
     rated = [e for e in items if e["human"]]
     scope = db.rows("SELECT * FROM answer_evals ORDER BY id DESC LIMIT 40")
     sj = [s for s in scope if s["in_scope"] is not None]
+    downvoted = db.rows("SELECT id, room, meta, up, down FROM messages WHERE is_agent=1 AND down>0 ORDER BY id DESC LIMIT 30")
+    for d in downvoted:
+        meta = json.loads(d.pop("meta")) if d["meta"] else {}
+        d["question"], d["cluster_id"] = meta.get("question"), meta.get("cluster_id")
+        d["reasons"] = [r["reason"] for r in db.rows("SELECT reason FROM vote_reasons WHERE message_id=? ORDER BY id", (d["id"],))]
+        cl = db.row("SELECT stale, updated_at FROM clusters WHERE id=?", (d["cluster_id"],)) if d["cluster_id"] else None
+        d["state"] = "no saved answer" if not cl else "searches again on the next ask" if cl["stale"] else "replaced by a new search"
     return {
+        "downvoted": downvoted,
         "reasons": db.rows("SELECT * FROM vote_reasons ORDER BY id DESC LIMIT 40"),
         "scope": scope, "scope_judged": len(sj), "scope_ok": sum(s["in_scope"] for s in sj),
         "items": items,

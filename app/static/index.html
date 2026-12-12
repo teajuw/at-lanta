@@ -107,6 +107,12 @@
   .tabs button { flex: 1; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; border: 0; border-radius: 8px; padding: 6px; background: none; color: var(--muted); }
   .tabs button.on { background: var(--panel); color: var(--ink); }
   .hood h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 6px; }
+  .sec > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 10px; }
+  .sec > summary::before { content: "▸"; color: var(--muted); font-size: 11px; }
+  .sec[open] > summary::before { content: "▾"; }
+  .sec > summary h3 { margin: 0; display: inline; }
+  .sec > summary::-webkit-details-marker { display: none; }
+  .sec { font-size: inherit; margin-top: 0; }
   .hood h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
   .ev { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel); font-size: 13px; }
   .ev.running { border-color: var(--accent); }
@@ -192,12 +198,8 @@
     <div id="hood" class="hood" style="display:none"></div>
     <div id="evals" class="hood" style="display:none"></div>
     <div id="boardWrap">
-    <form class="askbar" id="askForm">
-      <input id="askQ" placeholder="Search what the city already knows" autocomplete="off">
-      <button id="askGo">Search</button>
-    </form>
-    <h2>What <span id="city">Atlanta</span> is asking <span style="color:var(--accent)">@tlanta</span></h2>
-    <div class="note">Built from the questions in every room.</div>
+    <h2>What <span id="boardScope">this channel</span> is asking <span style="color:var(--accent)">@tlanta</span></h2>
+    <div class="note"><span id="boardNote"></span> <button id="boardAll" class="toggle" style="margin-left:6px">Show all channels</button></div>
     <div class="stats">
       <div class="stat"><b id="sAsks">0</b>questions</div>
       <div class="stat"><b id="sAnswers">0</b>answers saved</div>
@@ -298,11 +300,14 @@ async function loadMessages(force) {
   if (atBottom || force) box.scrollTop = box.scrollHeight;
 }
 
+let boardAll = false;
 async function loadBoard() {
-  const b = await api("/api/board");
-  $("city").textContent = b.city;
+  const b = await api(boardAll ? "/api/board" : `/api/board?room=${encodeURIComponent(room)}`);
+  $("boardScope").textContent = boardAll ? b.city : "#" + room;
+  $("boardNote").textContent = boardAll ? "Built from the questions in every channel." : "Built from the questions asked in this channel.";
+  $("boardAll").textContent = boardAll ? "Show this channel" : "Show all channels";
   $("sAsks").textContent = b.stats.asks; $("sAnswers").textContent = b.stats.answers; $("sReused").textContent = b.stats.reused;
-  if (!b.topics.length) return;
+  if (!b.topics.length) { $("board").innerHTML = '<div class="note">No questions here yet. Mention @tlanta to start.</div>'; return; }
   const max = Math.max(...b.topics.map((t) => t.asks));
   $("board").innerHTML = b.topics.map((t) => `
     <div class="topic${openTopics.has(t.topic) ? " open" : ""}" data-topic="${esc(t.topic)}">
@@ -330,73 +335,70 @@ function setTab(hood, evals = false) {
 async function loadEvals() {
   const v = await api("/api/evals");
   const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "n/a";
+  const rank = (e) => e.judge_id !== null && e.judge_id !== e.matched_id ? 0 : e.human === "wrong" ? 1 : 2;
+  const dis = v.items.filter((e) => rank(e) === 0).length;
   $("evals").innerHTML = `
     <div class="lat"><div><b>${pct(v.agree, v.judged)}</b><span>judge agrees with matcher<br>${v.agree} of ${v.judged} decisions</span></div>
       <div><b>${pct(v.rated_ok, v.rated)}</b><span>correct by human review<br>${v.rated_ok} of ${v.rated} rated</span></div></div>
     <div class="note" style="margin-top:8px">Matcher: ${esc(v.matcher)} decides if a new question means the same as a saved one. Judge: ${esc(v.judge)} makes the same call independently. You have the final say.</div>
-    <h3>Scope <small>· does the answer address what was asked, for this place and time? ${pct(v.scope_ok, v.scope_judged)} in scope</small></h3>
-    ${v.scope.length ? v.scope.map((s) => `<div class="ev"><div class="ev-top"><span class="st ${s.in_scope === null ? "pending" : s.in_scope ? "done" : "failed"}">${s.in_scope === null ? "judging" : s.in_scope ? "in scope" : "out of scope"}</span></div>
-      <div style="margin-top:3px"><b>${esc(s.question)}</b></div>${s.reason ? `<ul class="steps"><li class="${s.in_scope ? "" : "error"}">judge: ${esc(s.reason)}</li></ul>` : ""}</div>`).join("")
-      : '<div class="note">No web answers judged yet.</div>'}
-    <h3>Thumbs down feedback <small>· what residents said was wrong</small></h3>
-    ${(v.reasons || []).length ? v.reasons.map((r) => `<div class="ev"><div class="ev-top"><span class="st failed">thumbs down</span></div>
-      <div style="margin-top:3px"><b>${esc(r.question || "Answer")}</b></div><ul class="steps"><li class="error">${esc(r.reason)}</li></ul></div>`).join("")
-      : '<div class="note">No written feedback yet.</div>'}
-    <h3>Match decisions</h3>
-    ${v.items.length ? v.items.map((e) => {
+    <h3>Downvoted answers <small>· rejected by residents, ${v.downvoted.length} so far</small></h3>
+    ${v.downvoted.length ? v.downvoted.map((x) => `<div class="ev"><div class="ev-top"><span class="st failed">👎 ${x.down}</span><span class="src">#${esc(x.room)} · ${esc(x.state)}</span></div>
+      <div style="margin-top:3px"><b>${esc(x.question || "Answer")}</b></div>
+      <ul class="steps">${x.reasons.length ? x.reasons.map((t) => `<li class="error">resident: ${esc(t)}</li>`).join("") : "<li>no reason given</li>"}</ul></div>`).join("")
+      : '<div class="note">No downvotes yet.</div>'}
+    <h3>Match decisions <small>· ${dis} where the judge disagrees, shown first</small></h3>
+    ${v.items.length ? [...v.items].sort((x, y) => rank(x) - rank(y)).map((e) => {
       const judged = e.judge_id !== null, agree = judged && e.judge_id === e.matched_id;
       return `<div class="ev"><div class="ev-top"><span class="st ${!judged ? "pending" : agree ? "done" : "failed"}">${!judged ? "judging" : agree ? "agree" : "disagree"}</span><span class="src">${esc(e.source)}</span></div>
         <div style="margin-top:3px"><b>${esc(e.question)}</b></div>
         <ul class="steps"><li class="${e.matched_id ? "reused" : ""}">matcher: ${e.matched_id ? `same as "${esc(e.matched_question)}"` : "no match, treated as new"}</li>
         ${judged ? `<li class="${agree ? "" : "error"}">judge: ${e.judge_id ? `same as "${esc(e.judge_question)}"` : "no match"}. ${esc(e.judge_reason || "")}</li>` : e.judge_reason ? `<li class="error">${esc(e.judge_reason)}</li>` : ""}</ul>
         <div class="tools" style="opacity:1"><button data-rate="${e.id}" data-ok="true"${e.human === "ok" ? ' style="border-color:var(--good);color:var(--good)"' : ""}>Matcher was right</button><button data-rate="${e.id}" data-ok="false"${e.human === "wrong" ? ' style="border-color:var(--warn);color:var(--warn)"' : ""}>Matcher was wrong</button></div></div>`;
-    }).join("") : '<div class="note">No decisions yet. Each question to @tlanta or the Ask bar adds one.</div>'}`;
+    }).join("") : '<div class="note">No decisions yet. Each question to @tlanta adds one.</div>'}
+    <h3>Scope <small>· does the answer address what was asked, for this place and time? ${pct(v.scope_ok, v.scope_judged)} in scope</small></h3>
+    ${v.scope.length ? [...v.scope].sort((x, y) => (x.in_scope === 0 ? 0 : 1) - (y.in_scope === 0 ? 0 : 1)).map((s) => `<div class="ev"><div class="ev-top"><span class="st ${s.in_scope === null ? "pending" : s.in_scope ? "done" : "failed"}">${s.in_scope === null ? "judging" : s.in_scope ? "in scope" : "out of scope"}</span></div>
+      <div style="margin-top:3px"><b>${esc(s.question)}</b></div>${s.reason ? `<ul class="steps"><li class="${s.in_scope ? "" : "error"}">judge: ${esc(s.reason)}</li></ul>` : ""}</div>`).join("")
+      : '<div class="note">No web answers judged yet.</div>'}`;
 }
 const hms = (s) => s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const LABEL = { pending: "pending", processing: "running", done: "done", failed: "failed" };
+let hoodOpen = new Set(JSON.parse(localStorage.getItem("atlanta-hood-open") || '["latency"]'));
 function renderHood() {
   if (!HOOD) return;
   const h = HOOD, drift = Math.round((Date.now() - hoodAt) / 1000), c = h.counts;
-  $("hood").innerHTML = `
-    <div class="flow"><b>@mention</b> → inbox → triage → <b>cache hit</b> or <b>Tavily search</b> → reply in room → saved<br>
-      timers → watchers re-read sources → stale answers refresh<br>triage: ${esc(h.triage_model)} · answers: ${esc(h.model)}</div>
-    ${(() => { const w = h.latency.web, r = h.latency.reused, a = h.latency.askbar;
-      return `<h3>Latency <small>· before and after shared memory</small></h3><div class="lat">
+  const w = h.latency.web, r = h.latency.reused;
+  const sec = (key, title, summary, body) => `<details class="sec"${hoodOpen.has(key) ? " open" : ""}><summary data-sec="${key}"><h3>${title} <small>· ${summary}</small></h3></summary>${hoodOpen.has(key) ? body : ""}</details>`;
+  const stale = h.memory.filter((m) => m.stale).length, checking = h.watchers.filter((x) => x.running).length;
+  $("hood").innerHTML =
+    sec("flow", "How it works", `triage ${esc(h.triage_model)} · answers ${esc(h.model)}`, `<div class="flow"><b>@mention</b> → inbox → triage → <b>cache hit</b> or <b>Tavily search</b> → reply in room → saved<br>
+      timers → watchers re-read sources → stale answers refresh<br>triage: ${esc(h.triage_model)} · answers: ${esc(h.model)}</div>`) +
+    sec("latency", "Latency", w && r && r.avg > 0 ? `${w.avg}s search · ${r.avg}s reused · ${(w.avg / r.avg).toFixed(1)}× faster` : "before and after shared memory", `<div class="lat">
         <div><b>${w ? w.avg + "s" : "n/a"}</b><span>web search path<br>${w ? w.n : 0} answers</span></div>
         <div><b>${r ? r.avg + "s" : "n/a"}</b><span>reused from memory<br>${r ? r.n : 0} answers</span></div>
-        <div><b>${w && r && r.avg > 0 ? (w.avg / r.avg).toFixed(1) + "×" : "n/a"}</b><span>faster<br>${w && r ? Math.round(r.n * (w.avg - r.avg)) + "s saved" : ""}</span></div></div>
-        ${a ? `<div class="note" style="margin-top:4px">Ask bar lookups: ${a.avg}s average over ${a.n}, no web search.</div>` : ""}`; })()}
-    <h3>Inbox <small>· ${c.pending || 0} pending · ${c.processing || 0} running · ${c.done || 0} done${c.failed ? ` · ${c.failed} failed` : ""}</small></h3>
-    ${h.events.length ? h.events.map((e, i) => `
+        <div><b>${w && r && r.avg > 0 ? (w.avg / r.avg).toFixed(1) + "×" : "n/a"}</b><span>faster<br>${w && r ? Math.round(r.n * (w.avg - r.avg)) + "s saved" : ""}</span></div></div>`) +
+    sec("inbox", "Inbox", `${c.pending || 0} pending · ${c.processing || 0} running · ${c.done || 0} done${c.failed ? ` · ${c.failed} failed` : ""}`, `${h.events.length ? h.events.map((e, i) => `
       <div class="ev${e.status === "processing" ? " running" : ""}">
         <div class="ev-top"><span class="st ${e.status}">${LABEL[e.status]}</span>${e.followup ? '<span class="st pending">follow-up</span>' : ""}<b>${esc(e.followup ? "@tlanta → itself" : e.author)}</b>
           <span class="src">#${esc(e.room)}${e.done_at ? ` · ${(e.done_at - e.created_at).toFixed(1)}s` : ""}</span></div>
         <div class="ev-q">${esc(e.body)}</div>
         ${e.steps.length && (i < 3 || e.status === "processing") ? `<ul class="steps">${e.steps.map((s) => `<li class="${esc(s.kind)}">${esc(s.text)}</li>`).join("")}</ul>` : ""}
-      </div>`).join("") : '<div class="note">Empty. Mention @tlanta in a room and watch the event arrive.</div>'}
-    <h3>Watchers <small>· one timer per top topic, every ${mmss(h.interval)}</small></h3>
-    ${h.watchers.length ? h.watchers.map((w) => `
+      </div>`).join("") : '<div class="note">Empty. Mention @tlanta in a room and watch the event arrive.</div>'}`) +
+    sec("watchers", "Watchers", `${h.watchers.length} topics, every ${mmss(h.interval)}${checking ? " · checking now" : ""}`, `${h.watchers.length ? h.watchers.map((w) => `
       <div class="w"><div class="w-top"><b>Watching: ${esc(w.topic)}</b>
         <span class="cd">${w.running ? "checking…" : "next check " + mmss(Math.max(0, w.next_in - drift))}</span>
         <button data-watch="${esc(w.topic)}"${w.running ? " disabled" : ""}>Run now</button></div>
         <small>${esc(w.last)}${w.last_at ? " · " + time(w.last_at) : ""}</small></div>`).join("")
-      : '<div class="note">Watchers start once there are saved answers.</div>'}
-    <h3>Scheduled <small>· prompts that run on a timer</small></h3>
-    <div class="w"><div class="w-top"><b>Daily roundup → #general</b>
+      : '<div class="note">Watchers start once there are saved answers.</div>'}`) +
+    sec("scheduled", "Scheduled", h.digest.running ? "roundup is being written" : `daily roundup, next run ${hms(Math.max(0, h.digest.next_in - drift))}`, `<div class="w"><div class="w-top"><b>Daily roundup → #general</b>
       <span class="cd">${h.digest.running ? "writing…" : "next run " + hms(Math.max(0, h.digest.next_in - drift))}</span>
       <button data-digest="1"${h.digest.running ? " disabled" : ""}>Run now</button></div>
-      <small>${esc(h.digest.last)}${h.digest.last_at ? " · " + time(h.digest.last_at) : ""}</small></div>
-    <h3>Ask bar <small>· cheap path first, web only if needed</small></h3>
-    ${h.searches.length ? h.searches.map((x) => `<div class="hit">${esc(x.q)}<br><small>${x.answers || x.messages ? `cheap path: ${x.answers} saved answers, ${x.messages} messages, no web search` : "nothing found, offered the web search path"}</small></div>`).join("")
-      : '<div class="note">No lookups yet. Use the Ask bar at the top.</div>'}
-    <h3>Memory <small>· ${h.memory.length} saved answers shared by every room</small></h3>
-    ${h.memory.length ? h.memory.map((m) => `<div class="hit q" data-cluster="${m.id}" style="display:block">${esc(m.question)}<br>
+      <small>${esc(h.digest.last)}${h.digest.last_at ? " · " + time(h.digest.last_at) : ""}</small></div>`) +
+    sec("memory", "Memory", `${h.memory.length} saved answers${stale ? ` · ${stale} stale` : ""}`, `${h.memory.length ? h.memory.map((m) => `<div class="hit q" data-cluster="${m.id}" style="display:block">${esc(m.question)}<br>
       <small>asked ${m.ask_count}×</small> <span class="note">· ${m.sources} ${m.sources === 1 ? "source" : "sources"}${m.rooms ? " · " + esc(m.rooms.split(",").map((r) => "#" + r).join(" ")) : ""}${m.stale ? " · stale" : ""}</span></div>`).join("")
-      : '<div class="note">Empty until the first answer is saved.</div>'}
-    <h3>Cache hits <small>· questions answered from shared memory</small></h3>
-    ${h.hits.length ? h.hits.map((x) => `<div class="hit">${esc(x.asked)}<br><small>reused "${esc(x.question)}" · asked ${x.ask_count}×</small></div>`).join("")
-      : '<div class="note">None yet. Ask something a second time in different words.</div>'}`;
+      : '<div class="note">Empty until the first answer is saved.</div>'}`) +
+    sec("hits", "Cache hits", `${h.hits.length} recent questions answered from memory`, `${h.hits.length ? h.hits.map((x) => `<div class="hit">${esc(x.asked)}<br><small>reused "${esc(x.question)}" · asked ${x.ask_count}×</small></div>`).join("")
+      : '<div class="note">None yet. Ask something a second time in different words.</div>'}`);
 }
 async function loadHood() { HOOD = await api("/api/hood"); hoodAt = Date.now(); renderHood(); }
 
@@ -438,7 +440,8 @@ $("dlgAsk").addEventListener("click", () => {
   if (dlgSend) send(); else $("body").focus();
 });
 let dlgSend = false;
-$("askForm").addEventListener("submit", async (e) => {
+$("boardAll").addEventListener("click", () => { boardAll = !boardAll; loadBoard().catch(() => {}); });
+$("askForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const q = $("askQ").value.trim(); if (!q) return;
   $("askGo").disabled = true; $("askGo").textContent = "Searching…";
@@ -458,6 +461,8 @@ $("askForm").addEventListener("submit", async (e) => {
 });
 
 document.addEventListener("click", async (e) => {
+  const sm = e.target.closest("summary[data-sec]");
+  if (sm) { e.preventDefault(); const k = sm.dataset.sec; hoodOpen.has(k) ? hoodOpen.delete(k) : hoodOpen.add(k); localStorage.setItem("atlanta-hood-open", JSON.stringify([...hoodOpen])); renderHood(); return; }
   const head = e.target.closest(".topic-head");
   if (head) { const el = head.parentElement, n = el.dataset.topic; el.classList.toggle("open") ? openTopics.add(n) : openTopics.delete(n); return; }
   if (e.target.id === "cancelReply") return setReply(null);
@@ -466,13 +471,13 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.rate) { await api(`/api/evals/${t.dataset.rate}/rate?ok=${t.dataset.ok}`, { method: "POST" }); return loadEvals(); }
   if (t.dataset.digest) { t.disabled = true; t.textContent = "Writing…"; await api("/api/digest/run", { method: "POST" }).catch(() => {}); return loadHood(); }
   if (t.dataset.goto) {
-    $("dlg").close(); room = t.dataset.goroom; location.hash = room; lastJson = ""; await loadRooms(); await loadMessages(true);
+    $("dlg").close(); room = t.dataset.goroom; location.hash = room; lastJson = ""; await loadRooms(); await loadMessages(true); loadBoard().catch(() => {});
     const el = document.querySelector(`.msg[data-id="${t.dataset.goto}"]`);
     if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); }
     return;
   }
   if (t.dataset.watch) { t.disabled = true; t.textContent = "Checking…"; await api("/api/watchers/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic: t.dataset.watch }) }).catch(() => {}); return loadHood(); }
-  if (t.dataset.room) { room = t.dataset.room; location.hash = room; lastJson = ""; setReply(null); await loadRooms(); await loadMessages(true); }
+  if (t.dataset.room) { room = t.dataset.room; location.hash = room; lastJson = ""; setReply(null); await loadRooms(); await loadMessages(true); loadBoard().catch(() => {}); }
   else if (t.dataset.reply) setReply(+t.dataset.reply);
   else if (t.dataset.vote) {
     await api(`/api/messages/${t.dataset.mid}/vote?up=${t.dataset.vote === "up"}`, { method: "POST" }); loadMessages();

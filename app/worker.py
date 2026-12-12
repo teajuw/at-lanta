@@ -165,8 +165,13 @@ def handle(event: dict) -> None:
         step(event, "plan", ("Saved answer was voted down. Searching the web again" if (match["stale_reason"] or "").startswith("Voted down")
                              else "Saved answer is stale. Refreshing from the web") if match
              else f"New question: \"{question[:140]}\". Searching the web")
+        feedback = [r["reason"] for r in db.rows(
+            "SELECT reason FROM vote_reasons WHERE cluster_id=? AND created_at>=? ORDER BY id DESC LIMIT 5",
+            (match["id"], match["updated_at"]))] if match else []
+        for f in feedback:
+            step(event, "plan", f"Resident feedback passed to the new search: \"{f[:160]}\"")
         result = None
-        for ev in agent.answer(match["question"] if match else question):
+        for ev in agent.answer(match["question"] if match else question, feedback=feedback):
             if ev["type"] == "tool":
                 verb = "Searching" if ev["name"] == "tavily_search" else "Reading"
                 db.execute("UPDATE messages SET body=? WHERE id=?", (f"{verb}: {ev['detail'][:140]}", reply_id))
