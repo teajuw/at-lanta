@@ -265,7 +265,7 @@ function msgHtml(m) {
   if (k.kind === "reused") pills.push(`<span class="pill reused">Saved answer · asked ${k.ask_count} times</span>`);
   if (k.kind === "new") pills.push('<span class="pill fresh">New answer · saved for the city</span>');
   if (k.kind === "looking") pills.push('<span class="pill stale">Not found yet · still looking</span>');
-  if (k.kind === "followup") pills.push('<span class="pill fresh">Found on a deeper pass · saved for the city</span>');
+  if (k.kind === "followup") pills.push(`<span class="pill fresh">Found ${k.via === "research" ? "with Tavily Research" : "on a deeper pass"} · saved for the city</span>`);
   if (k.kind === "notfound") pills.push('<span class="pill stale">Still not found · not saved</span>');
   if (k.kind === "digest") pills.push('<span class="pill plain">Scheduled roundup</span>');
   if (k.kind === "refreshed") pills.push('<span class="pill fresh">Refreshed from the web</span>');
@@ -372,6 +372,7 @@ function renderHood() {
   const stale = h.memory.filter((m) => m.stale).length, checking = h.watchers.filter((x) => x.running).length;
   $("hood").innerHTML =
     sec("flow", "How it works", `triage ${esc(h.triage_model)} · answers ${esc(h.model)}`, `<div class="flow"><b>@mention</b> → inbox → triage → <b>cache hit</b> or <b>Tavily search</b> → reply in room → saved<br>
+      not found → follow-up event → <b>Tavily Research</b> → threaded reply<br>
       timers → watchers re-read sources → stale answers refresh<br>triage: ${esc(h.triage_model)} · answers: ${esc(h.model)}</div>`) +
     sec("latency", "Latency", w && r && r.avg > 0 ? `${w.avg}s search · ${r.avg}s reused · ${(w.avg / r.avg).toFixed(1)}× faster` : "before and after shared memory", `<div class="lat">
         <div><b>${w ? w.avg + "s" : "n/a"}</b><span>web search path<br>${w ? w.n : 0} answers</span></div>

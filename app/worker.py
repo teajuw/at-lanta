@@ -93,15 +93,24 @@ def handle_followup(event: dict) -> None:
                                is_agent=True, pending=True)
     try:
         step(event, "plan", f"Follow-up: deeper pass on \"{question[:140]}\"")
-        result = None
-        for ev in agent.answer(question, max_turns=12, deep=True):
-            if ev["type"] == "tool":
-                verb = "Searching" if ev["name"] == "tavily_search" else "Reading"
-                db.execute("UPDATE messages SET body=? WHERE id=?", (f"Still looking. {verb}: {ev['detail'][:140]}", reply_id))
-                step(event, "search" if ev["name"] == "tavily_search" else "read", f"{ev['name']}: {ev['detail']}")
-            else:
-                result = ev
-        meta = {"sources": result["sources"], "seconds": round(time.time() - started, 1), "question": question}
+        result, via = None, "research"
+        try:  # first choice: Tavily Research, a multi-step research task with citations
+            db.execute("UPDATE messages SET body=? WHERE id=?", ("Still looking. Running Tavily Research…", reply_id))
+            step(event, "search", f"Tavily Research: {question[:160]}")
+            result = agent.research(question)
+            step(event, "read", f"Tavily Research finished in {result['research_seconds']}s with {result['research_sources']} sources")
+        except Exception as exc:  # fall back to our own deeper search and extract pass
+            step(event, "error", f"Tavily Research failed ({type(exc).__name__}: {str(exc)[:120]}). Falling back to search and extract")
+            result, via = None, "search"
+        if result is None:
+            for ev in agent.answer(question, max_turns=12, deep=True):
+                if ev["type"] == "tool":
+                    verb = "Searching" if ev["name"] == "tavily_search" else "Reading"
+                    db.execute("UPDATE messages SET body=? WHERE id=?", (f"Still looking. {verb}: {ev['detail'][:140]}", reply_id))
+                    step(event, "search" if ev["name"] == "tavily_search" else "read", f"{ev['name']}: {ev['detail']}")
+                else:
+                    result = ev
+        meta = {"sources": result["sources"], "seconds": round(time.time() - started, 1), "question": question, "via": via}
         if result["ok"] and result["found"]:
             cid = db.save_answer(None, question, info["topic"], info["track"], result["answer"], result["sources"])
             db.log_ask(cid, question, reused=False, room=room)
