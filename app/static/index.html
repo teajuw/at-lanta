@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Communal city agent</title>
+<title>ATLas · the communal city agent</title>
 <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
 <style>
@@ -88,8 +88,8 @@
 </head>
 <body>
 <header>
-  <h1><span id="city">Atlanta</span> asks</h1>
-  <div class="tag">A communal city agent. Every answer is built from public web search, saved, and shared.</div>
+  <h1><span>ATL</span>as</h1>
+  <div class="tag">Atlanta's communal city agent. Every answer is built from public web search, saved, and shared.</div>
   <div class="stats">
     <div class="stat"><b id="sAsks">0</b>questions asked</div>
     <div class="stat"><b id="sAnswers">0</b>answers saved</div>
@@ -143,8 +143,7 @@ const openTopics = new Set();
 
 async function loadBoard() {
   const b = await api("/api/board");
-  $("city").textContent = b.city; $("city2").textContent = b.city;
-  document.title = b.city + " asks · communal city agent";
+  $("city2").textContent = b.city;
   $("sAsks").textContent = b.stats.asks;
   $("sAnswers").textContent = b.stats.answers;
   $("sReused").textContent = b.stats.reused;

@@ -1,4 +1,6 @@
-# Communal city agent
+# ATLas
+
+Atlanta's communal city agent.
 
 A city agent that gets smarter with every question. A normal chat with Claude is one to one. Here, every answer is built from public web search, so it is saved and shared: the next resident who asks the same thing gets it instantly, and the questions themselves show what the city cares about.
 

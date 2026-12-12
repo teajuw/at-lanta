@@ -17,7 +17,7 @@ from pydantic import BaseModel  # noqa: E402
 
 from . import agent, db  # noqa: E402
 
-app = FastAPI(title="Communal city agent")
+app = FastAPI(title="ATLas")
 db.init()
 STATIC = Path(__file__).parent / "static"
 

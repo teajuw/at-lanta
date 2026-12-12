@@ -1,5 +1,5 @@
 [project]
-name = "communal-city-agent"
+name = "atlas"
 version = "0.1.0"
 description = "A communal city agent: shared answers from public web search, trending questions, entities and stale checks."
 readme = "README.md"
