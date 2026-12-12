@@ -227,12 +227,14 @@ def rooms():
 
 
 @app.get("/api/rooms/{room}/messages")
-def room_messages(room: str, limit: int = 150):
+def room_messages(room: str, limit: int = 150, voter: str = ""):
     if room not in worker.ROOMS:
         raise HTTPException(404, "No such room.")
     found = db.rows("SELECT * FROM messages WHERE room=? ORDER BY id DESC LIMIT ?", (room, limit))[::-1]
     by_id = {m["id"]: m for m in found}
+    mine = {v["message_id"]: v["vote"] for v in db.rows("SELECT message_id, vote FROM votes WHERE voter=?", (voter[:64],))} if voter else {}
     for m in found:
+        m["my_vote"] = mine.get(m["id"], 0)
         m["meta"] = json.loads(m["meta"]) if m["meta"] else None
         parent = by_id.get(m["reply_to"]) or (db.row("SELECT author, body FROM messages WHERE id=?", (m["reply_to"],)) if m["reply_to"] else None)
         m["parent"] = {"author": parent["author"], "body": parent["body"][:140]} if parent else None
@@ -299,16 +301,28 @@ def post_message(room: str, body: Post, request: Request):
 
 
 @app.post("/api/messages/{message_id}/vote")
-def vote(message_id: int, up: bool = True):
-    db.execute(f"UPDATE messages SET {'up' if up else 'down'}={'up' if up else 'down'}+1 WHERE id=? AND is_agent=1", (message_id,))
-    m = db.row("SELECT up, down, meta FROM messages WHERE id=? AND is_agent=1", (message_id,))
+def vote(message_id: int, request: Request, up: bool = True, voter: str = ""):
+    """One vote per person per answer. Pressing the same thumb again takes it back; the other thumb replaces it."""
+    m = db.row("SELECT meta FROM messages WHERE id=? AND is_agent=1", (message_id,))
     if not m:
         raise HTTPException(404, "No such answer.")
+    who = voter.strip()[:64] or f"ip-{visitor_ip(request) or 'host'}"
+    want = 1 if up else -1
+    had = db.row("SELECT vote FROM votes WHERE message_id=? AND voter=?", (message_id, who))
+    if had and had["vote"] == want:
+        db.execute("DELETE FROM votes WHERE message_id=? AND voter=?", (message_id, who))
+        want = 0
+    else:
+        db.execute("INSERT OR REPLACE INTO votes (message_id, voter, vote, created_at) VALUES (?,?,?,?)", (message_id, who, want, db.now()))
+    n = db.row("SELECT COALESCE(SUM(vote=1),0) up, COALESCE(SUM(vote=-1),0) down FROM votes WHERE message_id=?", (message_id,))
+    db.execute("UPDATE messages SET up=?, down=? WHERE id=?", (n["up"], n["down"], message_id))
     # more thumbs down than up: stop reusing the saved answer, so the next ask searches the web again
     cid = (json.loads(m["meta"]) if m["meta"] else {}).get("cluster_id")
-    if cid and m["down"] > m["up"]:
+    if cid and n["down"] > n["up"]:
         db.execute("UPDATE clusters SET stale=1, stale_reason=? WHERE id=? AND stale=0", ("Voted down by residents", cid))
-    return {"up": m["up"], "down": m["down"]}
+    elif cid:  # the thumbs down were taken back: the saved answer can be reused again
+        db.execute("UPDATE clusters SET stale=0, stale_reason=NULL WHERE id=? AND stale_reason=?", (cid, "Voted down by residents"))
+    return {"up": n["up"], "down": n["down"], "mine": want}
 
 
 class Reason(BaseModel):

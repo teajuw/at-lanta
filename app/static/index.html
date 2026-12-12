@@ -166,6 +166,7 @@
   .dlg-actions { display: flex; gap: 8px; margin-top: 14px; }
   .dlg-actions button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 9px; padding: 6px 12px; }
 
+  button.voted { border-color: var(--accent) !important; background: var(--accent-soft) !important; color: var(--accent) !important; font-weight: 600; }
   /* phones: one column, channel picker in the top bar, composer pinned to the bottom, panel behind a button */
   .m-brand, #roomSelect { display: none; }
   @media (max-width: 768px) {
@@ -304,13 +305,13 @@ function msgHtml(m) {
       ${sourcesHtml(k.sources)}${related}
       <div class="tools">
         <button data-reply="${m.id}">Reply</button>
-        ${k.cluster_id ? `<button data-vote="up" data-mid="${m.id}">👍 ${m.up || ""}</button><button data-vote="down" data-mid="${m.id}">👎 ${m.down || ""}</button>` : ""}
+        ${k.cluster_id ? `<button data-vote="up" data-mid="${m.id}"${m.my_vote === 1 ? ' class="voted" aria-pressed="true"' : ""}>👍 ${m.up || ""}</button><button data-vote="down" data-mid="${m.id}"${m.my_vote === -1 ? ' class="voted" aria-pressed="true"' : ""}>👎 ${m.down || ""}</button>` : ""}
       </div>
     </div>`;
 }
 
 async function loadMessages(force) {
-  const data = await api(`/api/rooms/${room}/messages`);
+  const data = await api(`/api/rooms/${room}/messages?voter=${encodeURIComponent(VOTER)}`);
   const json = JSON.stringify(data.messages);
   if (json === lastJson && !force) return;
   lastJson = json; MSGS = data.messages;
@@ -324,6 +325,7 @@ async function loadMessages(force) {
   if (atBottom || force) box.scrollTop = box.scrollHeight;
 }
 
+const VOTER = localStorage.getItem("atlanta-voter") || (() => { const v = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem("atlanta-voter", v); return v; })();
 const MOBILE = matchMedia("(max-width: 768px)");
 let boardAll = false;
 async function loadBoard() {
@@ -510,8 +512,8 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.room) { room = t.dataset.room; location.hash = room; lastJson = ""; setReply(null); await loadRooms(); await loadMessages(true); loadBoard().catch(() => {}); }
   else if (t.dataset.reply) setReply(+t.dataset.reply);
   else if (t.dataset.vote) {
-    await api(`/api/messages/${t.dataset.mid}/vote?up=${t.dataset.vote === "up"}`, { method: "POST" }); loadMessages();
-    if (t.dataset.vote === "down") { whyMid = t.dataset.mid; $("whyText").value = ""; $("whyDlg").showModal(); $("whyText").focus(); }
+    const v = await api(`/api/messages/${t.dataset.mid}/vote?up=${t.dataset.vote === "up"}&voter=${encodeURIComponent(VOTER)}`, { method: "POST" }); loadMessages();
+    if (v.mine === -1) { whyMid = t.dataset.mid; $("whyText").value = ""; $("whyDlg").showModal(); $("whyText").focus(); }
   }
   else if (t.dataset.cluster) {
     const c = await api("/api/clusters/" + t.dataset.cluster);
