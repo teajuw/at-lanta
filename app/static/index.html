@@ -183,21 +183,18 @@
   body.demo #demoToggle { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
   #demoToggle:not([hidden]) + #panelToggle { margin-left: 6px; }
   @media (max-width: 768px) { #demoToggle { display: none; } }
-  /* the admin panels as their own full page, on the host machine only: /admin or /?admin */
-  body.admin-page .rail, body.admin-page .chat, body.admin-page .tabs, body.admin-page .askbar { display: none !important; }
+  /* the admin panels as their own full page, one tab at a time, on the host machine only: /admin or /?admin */
+  body.admin-page .rail, body.admin-page .chat, body.admin-page .askbar { display: none !important; }
   body.admin-page .app, body.admin-page .app.collapsed { grid-template-columns: minmax(0, 1fr); }
-  body.admin-page .board { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); gap: 0 22px;
-                           border: 0; padding: 16px 24px 0; overflow: hidden; }
-  body.admin-page #boardWrap, body.admin-page #hood, body.admin-page #evals { display: block !important; overflow-y: auto; padding: 0 4px 40px 0; min-height: 0; }
-  body.admin-page #boardWrap { grid-column: 1; grid-row: 2; } body.admin-page #hood { grid-column: 2; grid-row: 2; } body.admin-page #evals { grid-column: 3; grid-row: 2; }
-  body.admin-page #boardWrap h2 { margin-top: 0; }
-  body.admin-page [data-col]::before { content: attr(data-col); display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); font-weight: 700; margin: 0 0 10px; }
+  body.admin-page .board { display: block !important; border: 0; padding: 18px max(24px, calc((100vw - 1080px) / 2)) 56px; }
+  body.admin-page .tabs { max-width: 520px; margin: 0 0 18px; }
+  body.admin-page .tabs button { font-size: 15px; padding-top: 8px; padding-bottom: 8px; }
+  body.admin-page #boardWrap, body.admin-page #hood, body.admin-page #evals { font-size: 15px; }
+  body.admin-page .lat b { font-size: 32px; }
   #adminHead { display: none; }
-  body.admin-page #adminHead { display: flex; grid-column: 1 / -1; grid-row: 1; align-items: baseline; gap: 14px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  body.admin-page #adminHead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
   #adminHead h1 { font-size: 26px; letter-spacing: -0.02em; margin: 0; } #adminHead h1 span { color: var(--accent); }
   #adminHead a { margin-left: auto; color: var(--muted); font-size: 14px; }
-  @media (max-width: 1100px) { body.admin-page .board { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow-y: auto; }
-    body.admin-page #boardWrap, body.admin-page #hood, body.admin-page #evals { grid-column: 1; grid-row: auto; overflow: visible; } }
   .jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
   .jump button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 99px; padding: 3px 10px; }
   .jump button:hover { border-color: var(--accent); color: var(--accent); }
@@ -279,8 +276,8 @@
   </section>
 
   <aside class="board">
-    <div class="tabs"><button id="tabBoard" class="on">Trending</button><button id="tabHood">Under the hood</button><button id="tabEvals">Evals</button></div>
     <div id="adminHead"><h1><span>@</span>tlanta behind the scenes</h1><span class="note">Live data · host machine only</span><a href="/">Back to the chat</a></div>
+    <div class="tabs"><button id="tabBoard" class="on">Trending</button><button id="tabHood">Under the hood</button><button id="tabEvals">Evals</button></div>
     <div id="hood" class="hood" style="display:none"></div>
     <div id="evals" class="hood" style="display:none"></div>
     <div id="boardWrap">
@@ -441,7 +438,8 @@ async function loadBoard() {
 let hoodOn = /[?&]hood/.test(location.search) || localStorage.getItem("atlanta-hood") === "1", HOOD = null, hoodAt = 0;
 let evalsOn = false;
 function setTab(hood, evals = false) {
-  hoodOn = hood; evalsOn = evals; localStorage.setItem("atlanta-hood", hood ? "1" : "0");
+  hoodOn = hood; evalsOn = evals;
+  if (ADMIN_PAGE) localStorage.setItem("atlanta-admin-tab", evals ? "evals" : hood ? "hood" : "board"); else localStorage.setItem("atlanta-hood", hood ? "1" : "0");
   $("hood").style.display = hood ? "block" : "none"; $("evals").style.display = evals ? "block" : "none";
   $("boardWrap").style.display = hood || evals ? "none" : "block";
   $("tabHood").classList.toggle("on", hood); $("tabEvals").classList.toggle("on", evals); $("tabBoard").classList.toggle("on", !hood && !evals);
@@ -648,12 +646,11 @@ document.addEventListener("click", async (e) => {
   $("tabBoard").addEventListener("click", () => setTab(false)); $("tabHood").addEventListener("click", () => setTab(true));
   $("tabEvals").addEventListener("click", () => setTab(false, true));
   setInterval(() => { if (evalsOn) loadEvals().catch(() => {}); }, 3000);
-  setTab(hoodOn);
-  if (ADMIN_PAGE) {  // all three panels at once, each refreshing on its own timer
-    document.body.classList.add("admin-page"); document.querySelector(".app").classList.remove("collapsed");
-    hoodOn = true; evalsOn = true; boardAll = true;
-    for (const [id, label] of [["boardWrap", "Trending"], ["hood", "Under the hood"], ["evals", "Evals"]]) $(id).dataset.col = label;
-    loadBoard().catch(() => {}); loadHood().catch(() => {}); loadEvals().catch(() => {});
+  if (!ADMIN_PAGE) setTab(hoodOn);
+  if (ADMIN_PAGE) {  // the panels as a full page, one tab at a time; ?tab=hood or ?tab=evals opens on that tab
+    document.body.classList.add("admin-page");
+    const want = (location.search.match(/[?&]tab=(\w+)/) || [])[1] || localStorage.getItem("atlanta-admin-tab") || "board";
+    setTab(want === "hood", want === "evals");
   }
   let panelOpen = !MOBILE.matches && (hoodOn && /[?&]hood/.test(location.search) || localStorage.getItem("atlanta-panel") === "1");
   const applyPanel = () => { document.querySelector(".app").classList.toggle("collapsed", !panelOpen); $("panelToggle").textContent = MOBILE.matches ? (panelOpen ? "Back to chat" : "Trending") : panelOpen ? "Hide panel" : "Show panel"; };
