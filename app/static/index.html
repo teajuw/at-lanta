@@ -82,6 +82,7 @@
   .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap; margin-right: 4px; }
   .pill.reused { background: var(--good-soft); color: var(--good); }
   .pill.fresh { background: var(--accent-soft); color: var(--accent); }
+  .pill.stale { background: var(--warn-soft); color: var(--warn); }
   .pill.plain { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
   details { font-size: 13px; margin-top: 4px; }
   details summary { cursor: pointer; color: var(--muted); }
@@ -257,6 +258,9 @@ function msgHtml(m) {
   const k = m.meta || {}, pills = [];
   if (k.kind === "reused") pills.push(`<span class="pill reused">Saved answer · asked ${k.ask_count} times</span>`);
   if (k.kind === "new") pills.push('<span class="pill fresh">New answer · saved for the city</span>');
+  if (k.kind === "looking") pills.push('<span class="pill stale">Not found yet · still looking</span>');
+  if (k.kind === "followup") pills.push('<span class="pill fresh">Found on a deeper pass · saved for the city</span>');
+  if (k.kind === "notfound") pills.push('<span class="pill stale">Still not found · not saved</span>');
   if (k.kind === "digest") pills.push('<span class="pill plain">Scheduled roundup</span>');
   if (k.kind === "refreshed") pills.push('<span class="pill fresh">Refreshed from the web</span>');
   if (k.topic) pills.push(`<span class="pill plain">${esc(k.topic)}</span>`);
@@ -358,7 +362,7 @@ function renderHood() {
     <h3>Inbox <small>· ${c.pending || 0} pending · ${c.processing || 0} running · ${c.done || 0} done${c.failed ? ` · ${c.failed} failed` : ""}</small></h3>
     ${h.events.length ? h.events.map((e, i) => `
       <div class="ev${e.status === "processing" ? " running" : ""}">
-        <div class="ev-top"><span class="st ${e.status}">${LABEL[e.status]}</span><b>${esc(e.author)}</b>
+        <div class="ev-top"><span class="st ${e.status}">${LABEL[e.status]}</span>${e.followup ? '<span class="st pending">follow-up</span>' : ""}<b>${esc(e.followup ? "@tlanta → itself" : e.author)}</b>
           <span class="src">#${esc(e.room)}${e.done_at ? ` · ${(e.done_at - e.created_at).toFixed(1)}s` : ""}</span></div>
         <div class="ev-q">${esc(e.body)}</div>
         ${e.steps.length && (i < 3 || e.status === "processing") ? `<ul class="steps">${e.steps.map((s) => `<li class="${esc(s.kind)}">${esc(s.text)}</li>`).join("")}</ul>` : ""}

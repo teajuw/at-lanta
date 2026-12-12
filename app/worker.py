@@ -85,7 +85,41 @@ def _finish(reply_id: int, body: str, meta: dict) -> None:
     )
 
 
+def handle_followup(event: dict) -> None:
+    """A deeper second pass, queued by the agent for itself when the first pass came up empty."""
+    info = json.loads(event["followup"])
+    room, question, started = event["room"], info["question"], time.time()
+    reply_id = db.post_message(room, AGENT_NAME, "Still looking. Running a deeper search…", reply_to=info["reply_id"],
+                               is_agent=True, pending=True)
+    try:
+        step(event, "plan", f"Follow-up: deeper pass on \"{question[:140]}\"")
+        result = None
+        for ev in agent.answer(question, max_turns=12, deep=True):
+            if ev["type"] == "tool":
+                verb = "Searching" if ev["name"] == "tavily_search" else "Reading"
+                db.execute("UPDATE messages SET body=? WHERE id=?", (f"Still looking. {verb}: {ev['detail'][:140]}", reply_id))
+                step(event, "search" if ev["name"] == "tavily_search" else "read", f"{ev['name']}: {ev['detail']}")
+            else:
+                result = ev
+        meta = {"sources": result["sources"], "seconds": round(time.time() - started, 1), "question": question}
+        if result["ok"] and result["found"]:
+            cid = db.save_answer(None, question, info["topic"], info["track"], result["answer"], result["sources"])
+            db.log_ask(cid, question, reused=False, room=room)
+            record_scope(cid, question, result["answer"])
+            step(event, "saved", "Found it on the deeper pass. Answer saved for the city")
+            _finish(reply_id, result["answer"], {**meta, "kind": "followup", "cluster_id": cid, "topic": info["topic"], "ask_count": 1})
+        else:
+            step(event, "error", "Still not found after the deeper pass. Not saved, so the next ask searches again")
+            _finish(reply_id, result["answer"], {**meta, "kind": "notfound"})
+    except Exception as exc:
+        step(event, "error", f"{type(exc).__name__}: {str(exc)[:200]}")
+        _finish(reply_id, f"The deeper search hit a problem. {type(exc).__name__}: {str(exc)[:200]}", {"kind": "error"})
+        raise
+
+
 def handle(event: dict) -> None:
+    if event.get("followup"):
+        return handle_followup(event)
     msg = db.row("SELECT * FROM messages WHERE id=?", (event["message_id"],))
     room = event["room"]
     started = time.time()
@@ -142,6 +176,18 @@ def handle(event: dict) -> None:
             _finish(reply_id, result["answer"], {"kind": "error"})
             return
         track = ROOMS[room]["track"] or t["track"]
+        if not result["found"] and not match:
+            # do not cache a non-answer: reply honestly, then queue a deeper pass for ourselves
+            step(event, "plan", "Not found on the first pass. Queued a follow-up event for a deeper search")
+            _finish(reply_id, result["answer"] + "\n\n_I couldn't find this yet. I'm still looking and will reply here._",
+                    {"kind": "looking", "sources": result["sources"], "related": related,
+                     "seconds": round(time.time() - started, 1)})
+            db.execute(
+                "INSERT INTO inbox (message_id, room, created_at, followup) VALUES (?,?,?,?)",
+                (msg["id"], room, db.now(), json.dumps({"question": question, "reply_id": reply_id,
+                                                        "topic": t["topic"], "track": track})),
+            )
+            return
         cid = db.save_answer(match["id"] if match else None, question, match["topic"] if match else t["topic"],
                              match["track"] if match else track, result["answer"], result["sources"])
         db.log_ask(cid, question, reused=False, room=room)

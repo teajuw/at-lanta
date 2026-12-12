@@ -15,6 +15,7 @@ Built at Claude x Tavily Build Day Atlanta on Claude and Tavily. The tool loop b
 - **Daily roundup.** A scheduled prompt posts "Today in Atlanta" to #general from the day's top questions and watcher results. It runs on a timer (`DIGEST_INTERVAL` seconds, default one day) and has a Run now button under the hood.
 - **Latency.** Every answer is timed by path. Under the hood shows the web search average against the reused average and how many times faster shared memory is.
 - **Evals.** Every semantic-match decision is logged. Sonnet, as judge, makes the same call independently, the Evals tab shows the agreement rate, and an admin can mark each decision right or wrong.
+- **Follow-ups.** When the first pass cannot find the answer, @tlanta says so, does not save the non-answer, and queues an inbox event for itself. That event runs one deeper pass (more search rounds, official-site searches, full-page reads) and replies in the same thread with what it found.
 - **Board.** Each question gets a topic and a track. The side panel shows what the city is asking @tlanta, across all rooms.
 
 ## Run it

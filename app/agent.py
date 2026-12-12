@@ -332,7 +332,7 @@ def _run_tool(name: str, args: dict, seen: dict[str, str]) -> dict:
     return {"error": f"Unknown tool: {name}"}
 
 
-def answer(question: str, max_turns: int = 8) -> Iterator[dict]:
+def answer(question: str, max_turns: int = 8, deep: bool = False) -> Iterator[dict]:
     """Yield {"type": "tool", ...} events as Claude searches, then one {"type": "answer", ...}."""
     system = (
         f"Today is {time.strftime('%Y-%m-%d')}. You are @tlanta, the communal city agent for {CITY}: a public "
@@ -349,8 +349,16 @@ def answer(question: str, max_turns: int = 8) -> Iterator[dict]:
         "right place and date, and name the best official place to check. Use the search tools to find current, "
         "official or well-sourced information, then answer directly in short Markdown that any resident "
         "could reuse. Lead with the answer. Cite the source URL for every fact as a Markdown link. "
-        "Do not address or mention the individual asker."
+        "Do not address or mention the individual asker. If, after trying, you could not find the specific "
+        "thing that was asked, put the single line NOT_FOUND first, before the rest of your reply."
     )
+    if deep:
+        system += (
+            " This is a second, deeper pass: a first pass already failed to find this. Take a different "
+            "approach. Find the official or primary source site, search within it with include_domains, read "
+            "full pages with tavily_extract (schedules, agendas, programs, PDFs), and follow links to the "
+            "specific page. Spend your search turns before giving up."
+        )
     messages: list = [{"role": "user", "content": question}]
     seen: dict[str, str] = {}
     text = ""
@@ -362,7 +370,7 @@ def answer(question: str, max_turns: int = 8) -> Iterator[dict]:
             max_tokens=8000,
             system=system,
             messages=messages,
-            output_config={"effort": "low"},
+            output_config={"effort": "medium" if deep else "low"},
             **kwargs,
         )
         if response.stop_reason == "refusal":
@@ -386,6 +394,8 @@ def answer(question: str, max_turns: int = 8) -> Iterator[dict]:
                 )
         messages.append({"role": "user", "content": results})
 
+    found = not text.lstrip().startswith("NOT_FOUND")
+    text = re.sub(r"^\s*NOT_FOUND\s*", "", text)
     cited = [u for u in seen if u in text] or list(seen)[:5]
     for url in re.findall(r"\]\((https?://[^)\s]+)\)", text):
         if url not in cited:
@@ -396,6 +406,7 @@ def answer(question: str, max_turns: int = 8) -> Iterator[dict]:
         "answer": text or "No answer came back. Please try again.",
         "sources": [{"url": u, "title": seen[u]} for u in cited[:8]],
         "ok": bool(text),
+        "found": found,
     }
 
 

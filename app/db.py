@@ -132,6 +132,10 @@ def init() -> None:
             c.execute("ALTER TABLE asks ADD COLUMN room TEXT")
         except sqlite3.OperationalError:
             pass
+        try:  # follow-up events: a deeper second pass on a question the first pass could not answer
+            c.execute("ALTER TABLE inbox ADD COLUMN followup TEXT")
+        except sqlite3.OperationalError:
+            pass
 
 
 def rows(sql: str, args: tuple = ()) -> list[dict]:

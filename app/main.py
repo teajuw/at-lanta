@@ -258,7 +258,7 @@ def vote(message_id: int, up: bool = True):
 def hood():
     """Live view of the always-on parts: inbox events with their steps, watchers and cache hits."""
     events = db.rows(
-        "SELECT i.id, i.room, i.status, i.error, i.created_at, i.done_at, m.author, m.body "
+        "SELECT i.id, i.room, i.status, i.error, i.created_at, i.done_at, m.author, m.body, i.followup IS NOT NULL followup "
         "FROM inbox i JOIN messages m ON m.id=i.message_id ORDER BY i.id DESC LIMIT 12"
     )
     for e in events:
