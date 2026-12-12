@@ -328,6 +328,7 @@ async function loadMessages(force) {
 }
 
 const VOTER = localStorage.getItem("atlanta-voter") || (() => { const v = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem("atlanta-voter", v); return v; })();
+const ON_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const MOBILE = matchMedia("(max-width: 768px)");
 let boardAll = false;
 async function loadBoard() {
@@ -382,7 +383,8 @@ async function loadEvals() {
         <div style="margin-top:3px"><b>${esc(e.question)}</b></div>
         <ul class="steps"><li class="${e.matched_id ? "reused" : ""}">matcher: ${e.matched_id ? `same as "${esc(e.matched_question)}"` : "no match, treated as new"}</li>
         ${judged ? `<li class="${agree ? "" : "error"}">judge: ${e.judge_id ? `same as "${esc(e.judge_question)}"` : "no match"}. ${esc(e.judge_reason || "")}</li>` : e.judge_reason ? `<li class="error">${esc(e.judge_reason)}</li>` : ""}</ul>
-        <div class="tools" style="opacity:1"><button data-rate="${e.id}" data-ok="true"${e.human === "ok" ? ' style="border-color:var(--good);color:var(--good)"' : ""}>Matcher was right</button><button data-rate="${e.id}" data-ok="false"${e.human === "wrong" ? ' style="border-color:var(--warn);color:var(--warn)"' : ""}>Matcher was wrong</button></div></div>`;
+        ${ON_HOST ? `<div class="tools" style="opacity:1"><button data-rate="${e.id}" data-ok="true"${e.human === "ok" ? ' style="border-color:var(--good);color:var(--good);background:var(--good-soft);font-weight:600" aria-pressed="true"' : ""}>${e.human === "ok" ? "✓ Marked right" : "Matcher was right"}</button><button data-rate="${e.id}" data-ok="false"${e.human === "wrong" ? ' style="border-color:var(--warn);color:var(--warn);background:var(--warn-soft);font-weight:600" aria-pressed="true"' : ""}>${e.human === "wrong" ? "✓ Marked wrong" : "Matcher was wrong"}</button></div>`
+          : `<div class="note" style="margin-top:4px">${e.human ? `Reviewed: matcher was ${e.human === "ok" ? "right" : "wrong"}. ` : ""}Rating is admin only. Open the app on the host machine to rate.</div>`}</div>`;
     }).join("") : '<div class="note">No decisions yet. Each question to @tlanta adds one.</div>'}
     <h3>Scope <small>· does the answer address what was asked, for this place and time? ${pct(v.scope_ok, v.scope_judged)} in scope</small></h3>
     ${v.scope.length ? [...v.scope].sort((x, y) => (x.in_scope === 0 ? 0 : 1) - (y.in_scope === 0 ? 0 : 1)).map((s) => `<div class="ev"><div class="ev-top"><span class="st ${s.in_scope === null ? "pending" : s.in_scope ? "done" : "failed"}">${s.in_scope === null ? "judging" : s.in_scope ? "in scope" : "out of scope"}</span></div>
@@ -509,7 +511,11 @@ document.addEventListener("click", async (e) => {
   if (e.target.id === "cancelReply") return setReply(null);
   const t = e.target.closest("[data-room],[data-reply],[data-vote],[data-cluster],[data-watch],[data-goto],[data-digest],[data-rate]");
   if (!t) return;
-  if (t.dataset.rate) { await api(`/api/evals/${t.dataset.rate}/rate?ok=${t.dataset.ok}`, { method: "POST" }); return loadEvals(); }
+  if (t.dataset.rate) {
+    t.disabled = true; t.textContent = "Saving…";
+    try { await api(`/api/evals/${t.dataset.rate}/rate?ok=${t.dataset.ok}`, { method: "POST" }); } catch (err) { alert("Could not save the rating. " + err.message); }
+    return loadEvals();
+  }
   if (t.dataset.digest) { t.disabled = true; t.textContent = "Writing…"; await api("/api/digest/run", { method: "POST" }).catch(() => {}); return loadHood(); }
   if (t.dataset.goto) {
     $("dlg").close(); room = t.dataset.goroom; location.hash = room; lastJson = ""; await loadRooms(); await loadMessages(true); loadBoard().catch(() => {});
