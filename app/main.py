@@ -251,7 +251,14 @@ def post_message(room: str, body: Post):
 @app.post("/api/messages/{message_id}/vote")
 def vote(message_id: int, up: bool = True):
     db.execute(f"UPDATE messages SET {'up' if up else 'down'}={'up' if up else 'down'}+1 WHERE id=? AND is_agent=1", (message_id,))
-    return db.row("SELECT up, down FROM messages WHERE id=?", (message_id,))
+    m = db.row("SELECT up, down, meta FROM messages WHERE id=? AND is_agent=1", (message_id,))
+    if not m:
+        raise HTTPException(404, "No such answer.")
+    # more thumbs down than up: stop reusing the saved answer, so the next ask searches the web again
+    cid = (json.loads(m["meta"]) if m["meta"] else {}).get("cluster_id")
+    if cid and m["down"] > m["up"]:
+        db.execute("UPDATE clusters SET stale=1, stale_reason=? WHERE id=? AND stale=0", ("Voted down by residents", cid))
+    return {"up": m["up"], "down": m["down"]}
 
 
 @app.get("/api/hood")

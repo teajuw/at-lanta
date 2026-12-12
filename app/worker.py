@@ -162,7 +162,8 @@ def handle(event: dict) -> None:
                                             "related": related, "seconds": round(time.time() - started, 1)})
             return
 
-        step(event, "plan", "Saved answer is stale. Refreshing from the web" if match
+        step(event, "plan", ("Saved answer was voted down. Searching the web again" if (match["stale_reason"] or "").startswith("Voted down")
+                             else "Saved answer is stale. Refreshing from the web") if match
              else f"New question: \"{question[:140]}\". Searching the web")
         result = None
         for ev in agent.answer(match["question"] if match else question):
