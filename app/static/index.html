@@ -416,7 +416,7 @@ document.querySelectorAll(".logo, .m-brand").forEach((el) => {
 });
 if (/[?&]home\b/.test(location.search)) showHome();
 const MOBILE = matchMedia("(max-width: 768px)");
-let boardAll = false;
+let boardAll = ADMIN_PAGE;
 async function loadBoard() {
   const b = await api(boardAll ? "/api/board" : `/api/board?room=${encodeURIComponent(room)}`);
   $("boardScope").textContent = boardAll ? b.city : "#" + room;
