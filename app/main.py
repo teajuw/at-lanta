@@ -20,6 +20,9 @@ from . import agent, db, worker  # noqa: E402
 app = FastAPI(title="ATLas")
 db.init()
 STATIC = Path(__file__).parent / "static"
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 class Ask(BaseModel):

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>@tlanta · the city's shared agent</title>
-<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<script src="/static/marked.min.js"></script>
+<script src="/static/purify.min.js"></script>
 <style>
   :root {
     --bg: #f6f4ef; --panel: #fffdf9; --ink: #1d1b18; --muted: #6f6a61; --line: #e4dfd5;
@@ -281,7 +281,7 @@ async function loadBoard() {
     </div>`).join("");
 }
 
-let hoodOn = localStorage.getItem("atlanta-hood") === "1", HOOD = null, hoodAt = 0;
+let hoodOn = /[?&]hood/.test(location.search) || localStorage.getItem("atlanta-hood") === "1", HOOD = null, hoodAt = 0;
 function setTab(hood) {
   hoodOn = hood; localStorage.setItem("atlanta-hood", hood ? "1" : "0");
   $("hood").style.display = hood ? "block" : "none"; $("boardWrap").style.display = hood ? "none" : "block";
