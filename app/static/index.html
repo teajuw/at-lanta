@@ -295,7 +295,7 @@ function renderHood() {
   const h = HOOD, drift = Math.round((Date.now() - hoodAt) / 1000), c = h.counts;
   $("hood").innerHTML = `
     <div class="flow"><b>@mention</b> → inbox → triage → <b>cache hit</b> or <b>Tavily search</b> → reply in room → saved<br>
-      timers → watchers re-read sources → stale answers refresh<br>model: ${esc(h.model)}</div>
+      timers → watchers re-read sources → stale answers refresh<br>triage: ${esc(h.triage_model)} · answers: ${esc(h.model)}</div>
     <h3>Inbox <small>· ${c.pending || 0} pending · ${c.processing || 0} running · ${c.done || 0} done${c.failed ? ` · ${c.failed} failed` : ""}</small></h3>
     ${h.events.length ? h.events.map((e, i) => `
       <div class="ev${e.status === "processing" ? " running" : ""}">
@@ -311,6 +311,10 @@ function renderHood() {
         <button data-watch="${esc(w.topic)}"${w.running ? " disabled" : ""}>Run now</button></div>
         <small>${esc(w.last)}${w.last_at ? " · " + time(w.last_at) : ""}</small></div>`).join("")
       : '<div class="note">Watchers start once there are saved answers.</div>'}
+    <h3>Memory <small>· ${h.memory.length} saved answers shared by every room</small></h3>
+    ${h.memory.length ? h.memory.map((m) => `<div class="hit q" data-cluster="${m.id}" style="display:block">${esc(m.question)}<br>
+      <small>asked ${m.ask_count}×</small> <span class="note">· ${m.sources} ${m.sources === 1 ? "source" : "sources"}${m.rooms ? " · " + esc(m.rooms.split(",").map((r) => "#" + r).join(" ")) : ""}${m.stale ? " · stale" : ""}</span></div>`).join("")
+      : '<div class="note">Empty until the first answer is saved.</div>'}
     <h3>Cache hits <small>· questions answered from shared memory</small></h3>
     ${h.hits.length ? h.hits.map((x) => `<div class="hit">${esc(x.asked)}<br><small>reused "${esc(x.question)}" · asked ${x.ask_count}×</small></div>`).join("")
       : '<div class="note">None yet. Ask something a second time in different words.</div>'}`;

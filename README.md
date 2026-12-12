@@ -46,7 +46,7 @@ To start over, stop the server and delete `communal.db`.
 - `app/db.py`: SQLite storage (`communal.db`)
 - `app/static/index.html`: the page (polls every 1.5 seconds)
 
-Settings in `.env`: `CITY` (default Atlanta), `CLAUDE_MODEL` (default `claude-opus-5-5`), `DB_PATH`.
+Settings in `.env`: `CITY` (default Atlanta), `CLAUDE_MODEL` for answers (default `claude-sonnet-5-5`), `TRIAGE_MODEL` for triage and matching (default `claude-haiku-5-5`), `DB_PATH`.
 
 ## Roadmap
 

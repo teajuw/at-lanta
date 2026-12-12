@@ -68,7 +68,7 @@ def handle(event: dict) -> None:
         match = db.row("SELECT * FROM clusters WHERE id=?", (t["match_id"],)) if t["match_id"] else None
         if match and not match["stale"]:
             db.execute("UPDATE clusters SET ask_count=ask_count+1 WHERE id=?", (match["id"],))
-            db.log_ask(match["id"], question, reused=True)
+            db.log_ask(match["id"], question, reused=True, room=room)
             c = db.cluster_detail(match["id"])
             step(event, "reused", f"Cache hit: same as \"{c['question'][:120]}\". Reused, asked {c['ask_count']}×")
             _finish(reply_id, c["answer"], {"kind": "reused", "cluster_id": c["id"], "ask_count": c["ask_count"],
@@ -91,7 +91,7 @@ def handle(event: dict) -> None:
         track = ROOMS[room]["track"] or t["track"]
         cid = db.save_answer(match["id"] if match else None, question, match["topic"] if match else t["topic"],
                              match["track"] if match else track, result["answer"], result["sources"])
-        db.log_ask(cid, question, reused=False)
+        db.log_ask(cid, question, reused=False, room=room)
         c = db.cluster_detail(cid)
         step(event, "saved", f"Answer saved for the city under \"{c['topic']}\" with {len(c['sources'])} sources")
         _finish(reply_id, c["answer"], {"kind": "refreshed" if match else "new", "cluster_id": cid,

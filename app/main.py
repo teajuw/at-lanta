@@ -268,8 +268,14 @@ def hood():
         "WHERE a.reused=1 ORDER BY a.id DESC LIMIT 6"
     )
     counts = {r["status"]: r["n"] for r in db.rows("SELECT status, COUNT(*) n FROM inbox GROUP BY status")}
-    return {"events": events, "watchers": worker.watchers(), "hits": hits, "counts": counts,
-            "interval": worker.WATCH_INTERVAL, "model": agent.MODEL}
+    memory = db.rows(
+        "SELECT c.id, c.question, c.topic, c.ask_count, c.stale, "
+        "(SELECT COUNT(*) FROM sources s WHERE s.cluster_id=c.id) sources, "
+        "(SELECT GROUP_CONCAT(DISTINCT a.room) FROM asks a WHERE a.cluster_id=c.id AND a.room IS NOT NULL) rooms "
+        "FROM clusters c ORDER BY c.ask_count DESC, c.updated_at DESC LIMIT 40"
+    )
+    return {"events": events, "watchers": worker.watchers(), "hits": hits, "counts": counts, "memory": memory,
+            "interval": worker.WATCH_INTERVAL, "model": agent.MODEL, "triage_model": agent.TRIAGE_MODEL}
 
 
 class Watch(BaseModel):
