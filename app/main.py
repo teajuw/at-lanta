@@ -261,6 +261,27 @@ def vote(message_id: int, up: bool = True):
     return {"up": m["up"], "down": m["down"]}
 
 
+class Reason(BaseModel):
+    reason: str
+
+
+@app.post("/api/messages/{message_id}/reason")
+def vote_reason(message_id: int, body: Reason):
+    """Optional free text after a thumbs down: what was wrong with the answer."""
+    m = db.row("SELECT meta FROM messages WHERE id=? AND is_agent=1", (message_id,))
+    if not m:
+        raise HTTPException(404, "No such answer.")
+    text = body.reason.strip()[:1000]
+    if not text:
+        raise HTTPException(400, "Write what was wrong.")
+    meta = json.loads(m["meta"]) if m["meta"] else {}
+    db.execute(
+        "INSERT INTO vote_reasons (message_id, cluster_id, question, reason, created_at) VALUES (?,?,?,?,?)",
+        (message_id, meta.get("cluster_id"), meta.get("question"), text, db.now()),
+    )
+    return {"ok": True}
+
+
 @app.get("/api/hood")
 def hood():
     """Live view of the always-on parts: inbox events with their steps, watchers and cache hits."""
@@ -334,6 +355,7 @@ def evals():
     scope = db.rows("SELECT * FROM answer_evals ORDER BY id DESC LIMIT 40")
     sj = [s for s in scope if s["in_scope"] is not None]
     return {
+        "reasons": db.rows("SELECT * FROM vote_reasons ORDER BY id DESC LIMIT 40"),
         "scope": scope, "scope_judged": len(sj), "scope_ok": sum(s["in_scope"] for s in sj),
         "items": items,
         "judged": len(judged),

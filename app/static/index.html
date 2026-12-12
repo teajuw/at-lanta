@@ -208,6 +208,10 @@
   </aside>
 </div>
 
+<dialog id="whyDlg"><h3>What was wrong with this answer?</h3>
+  <div class="note">Optional. Your thumbs down is already counted, and the next person who asks gets a new search.</div>
+  <textarea id="whyText" rows="3" style="width:100%;margin-top:10px" placeholder="For example: this is about Saturday, I asked about Sunday"></textarea>
+  <div class="dlg-actions"><button id="whySend">Send feedback</button><button id="whySkip">Skip</button></div></dialog>
 <dialog id="dlg"><div id="dlgBody"></div><div class="dlg-actions"><button id="dlgAsk">Ask this in the room</button><button id="dlgClose">Close</button></div></dialog>
 
 <script>
@@ -334,6 +338,10 @@ async function loadEvals() {
     ${v.scope.length ? v.scope.map((s) => `<div class="ev"><div class="ev-top"><span class="st ${s.in_scope === null ? "pending" : s.in_scope ? "done" : "failed"}">${s.in_scope === null ? "judging" : s.in_scope ? "in scope" : "out of scope"}</span></div>
       <div style="margin-top:3px"><b>${esc(s.question)}</b></div>${s.reason ? `<ul class="steps"><li class="${s.in_scope ? "" : "error"}">judge: ${esc(s.reason)}</li></ul>` : ""}</div>`).join("")
       : '<div class="note">No web answers judged yet.</div>'}
+    <h3>Thumbs down feedback <small>· what residents said was wrong</small></h3>
+    ${(v.reasons || []).length ? v.reasons.map((r) => `<div class="ev"><div class="ev-top"><span class="st failed">thumbs down</span></div>
+      <div style="margin-top:3px"><b>${esc(r.question || "Answer")}</b></div><ul class="steps"><li class="error">${esc(r.reason)}</li></ul></div>`).join("")
+      : '<div class="note">No written feedback yet.</div>'}
     <h3>Match decisions</h3>
     ${v.items.length ? v.items.map((e) => {
       const judged = e.judge_id !== null, agree = judged && e.judge_id === e.matched_id;
@@ -418,6 +426,13 @@ $("form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
 $("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
 $("insertMention").addEventListener("click", () => { $("body").value = "@tlanta " + $("body").value; $("body").focus(); });
 $("dlgClose").addEventListener("click", () => $("dlg").close());
+let whyMid = null;
+$("whySkip").addEventListener("click", () => $("whyDlg").close());
+$("whySend").addEventListener("click", async () => {
+  const reason = $("whyText").value.trim();
+  if (reason) { try { await api(`/api/messages/${whyMid}/reason`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason }) }); } catch (err) { alert(err.message); return; } }
+  $("whyDlg").close();
+});
 $("dlgAsk").addEventListener("click", () => {
   $("dlg").close(); $("body").value = "@tlanta " + dlgQuestion;
   if (dlgSend) send(); else $("body").focus();
@@ -459,7 +474,10 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.watch) { t.disabled = true; t.textContent = "Checking…"; await api("/api/watchers/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic: t.dataset.watch }) }).catch(() => {}); return loadHood(); }
   if (t.dataset.room) { room = t.dataset.room; location.hash = room; lastJson = ""; setReply(null); await loadRooms(); await loadMessages(true); }
   else if (t.dataset.reply) setReply(+t.dataset.reply);
-  else if (t.dataset.vote) { await api(`/api/messages/${t.dataset.mid}/vote?up=${t.dataset.vote === "up"}`, { method: "POST" }); loadMessages(); }
+  else if (t.dataset.vote) {
+    await api(`/api/messages/${t.dataset.mid}/vote?up=${t.dataset.vote === "up"}`, { method: "POST" }); loadMessages();
+    if (t.dataset.vote === "down") { whyMid = t.dataset.mid; $("whyText").value = ""; $("whyDlg").showModal(); $("whyText").focus(); }
+  }
   else if (t.dataset.cluster) {
     const c = await api("/api/clusters/" + t.dataset.cluster);
     dlgQuestion = c.question; dlgSend = false; $("dlgAsk").textContent = "Ask this in the room";

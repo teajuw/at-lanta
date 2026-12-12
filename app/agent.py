@@ -109,35 +109,65 @@ def _json_call(system: str, user: str, schema: dict) -> dict:
 
 # ---------- 1. triage: is this a question we already answered? ----------
 
+def _today() -> str:
+    return time.strftime("%A, %B %-d, %Y")
+
+
+def _saved_questions() -> list[dict]:
+    """Saved questions with the day each answer was written, so 'today' in one can be read correctly."""
+    saved = db.rows("SELECT id, question, topic, updated_at FROM clusters ORDER BY ask_count DESC, id DESC LIMIT 300")
+    for s in saved:
+        s["answered_on"] = time.strftime("%A, %B %-d, %Y", time.localtime(s.pop("updated_at")))
+    return saved
+
+
+DATE_RULE = (
+    "Dates, times and places are part of the question. Work out which day, time and place each question is "
+    "about before comparing: 'today', 'tonight', 'tomorrow', 'this weekend' or a weekday name in the new "
+    "question count from today's date, and in a saved question they count from its answered_on date. "
+    "If the two questions are about different days, times or places, they do not match, even when "
+    "every other word is the same. For example, a question about Sunday never matches a saved question about "
+    "Saturday, and 'today' asked on a later day never matches a saved 'today' question from an earlier day."
+)
+
+
 TRIAGE_SCHEMA = {
     "type": "object",
     "properties": {
         "is_question": {"type": "boolean"},
         "question": {"type": "string", "description": "the request as one standalone question"},
+        "question_date": {"type": "string", "description": "the day the question is about as YYYY-MM-DD, or empty if it is not about a specific day"},
+        "candidate_id": {"type": "integer", "description": "id of the closest saved question, or 0"},
+        "candidate_date": {"type": "string", "description": "the day the closest saved question is about as YYYY-MM-DD, counting 'today' from its answered_on, or empty"},
         "match_id": {"type": "integer", "description": "id of the saved question it matches, or 0 for none"},
         "topic": {"type": "string", "description": "topic label, 2 to 4 words"},
         "track": {"type": "string", "enum": ["City Hall", "Main Street", "Ready", "Other"]},
         "related_message_ids": {"type": "array", "items": {"type": "integer"}},
     },
-    "required": ["is_question", "question", "match_id", "topic", "track", "related_message_ids"],
+    "required": ["is_question", "question", "question_date", "candidate_id", "candidate_date", "match_id", "topic", "track",
+                 "related_message_ids"],
     "additionalProperties": False,
 }
 
 
 def triage(message: str, context: str = "") -> dict:
     """Turn a chat mention into a standalone question and match it against saved answers."""
-    saved = db.rows("SELECT id, question, topic FROM clusters ORDER BY ask_count DESC, id DESC LIMIT 300")
+    saved = _saved_questions()
     topics = sorted({s["topic"] for s in saved})
     system = (
-        f"You are the inbox triage step for @tlanta, a shared AI agent that residents of {CITY} mention in "
+        f"Today is {_today()}. You are the inbox triage step for @tlanta, a shared AI agent that residents of {CITY} mention in "
         "public group chat rooms. Its answers are saved and reused for everyone who asks the same thing.\n"
         "- is_question: true if the message asks for information that a web search could answer. False for "
         "greetings, thanks, or chat that needs only a short reply.\n"
         "- question: the request rewritten as one standalone question, using the recent chat only to resolve "
-        "what 'it', 'that' or 'there' refer to. Leave out names of chat members.\n"
+        "what 'it', 'that' or 'there' refer to. Leave out names of chat members. When the request depends on a "
+        "day or time, write the actual date in the question, such as 'on Sunday, December 13, 2026', "
+        "instead of 'today', 'tomorrow' or a bare weekday.\n"
+        "- question_date, candidate_id, candidate_date: first name the day this question is about, then the "
+        "closest saved question and the day that one is about. Fill these in before deciding match_id.\n"
         "- match_id: the id of a saved question with the same information need, meaning its saved answer "
         "would fully answer this one. Different wording is fine. A different place, date, agency or "
-        "specific detail is not a match. Use 0 when nothing matches.\n"
+        f"specific detail is not a match. {DATE_RULE} Use 0 when nothing matches.\n"
         "- topic: what residents care about here, as a label of 2 to 4 words in sentence case, such as "
         "'Water bills and outages', 'MARTA service changes', 'Business licenses and permits'. Several "
         "different questions should share one topic, so reuse an existing topic whenever one fits.\n"
@@ -161,6 +191,9 @@ def triage(message: str, context: str = "") -> dict:
     )
     result = _json_call(system, user, TRIAGE_SCHEMA)
     if result["match_id"] not in {s["id"] for s in saved}:
+        result["match_id"] = 0
+    # a question about one day is never answered by a saved answer about another day
+    if result["match_id"] and result["question_date"] and result["candidate_date"] and result["question_date"] != result["candidate_date"]:
         result["match_id"] = 0
     by_id = {m["id"]: m for m in channel}
     result["related"] = [by_id[i] for i in result["related_message_ids"][:3] if i in by_id and by_id[i]["body"] != message]
@@ -211,13 +244,14 @@ def judge_match(question: str, saved: list[dict]) -> dict:
         model=MODEL,
         max_tokens=2000,
         system=(
-            "You are judging a semantic matcher. Decide independently whether the new question has the same "
+            f"Today is {_today()}. You are judging a semantic matcher. Decide independently whether the new question has the same "
             "information need as one of the saved questions, meaning the saved answer would fully answer it. "
             "Different wording is fine. A different place, date, agency or specific detail is not a match. "
+            f"{DATE_RULE} "
             "Return that saved question's id, or 0 if none, and one short sentence explaining why."
         ),
         messages=[{"role": "user", "content":
-                   f"Saved questions:\n{json.dumps([{'id': s['id'], 'question': s['question']} for s in saved], ensure_ascii=False)}\n\nNew question: {question}"}],
+                   f"Saved questions:\n{json.dumps([{'id': s['id'], 'question': s['question'], 'answered_on': s.get('answered_on')} for s in saved], ensure_ascii=False)}\n\nNew question: {question}"}],
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": JUDGE_SCHEMA}},
     )
     r = json.loads(next(b.text for b in response.content if b.type == "text"))
@@ -255,7 +289,7 @@ SEARCH_SCHEMA = {
 
 def search_existing(query: str) -> dict:
     """The cheap path: the small model searches saved answers and room messages. No web search."""
-    saved = db.rows("SELECT id, question FROM clusters ORDER BY ask_count DESC, id DESC LIMIT 300")
+    saved = [{"id": s["id"], "question": s["question"], "answered_on": s["answered_on"]} for s in _saved_questions()]
     msgs = db.rows(
         "SELECT id, room, author, body FROM messages WHERE is_agent=0 AND pending=0 ORDER BY id DESC LIMIT 200"
     )

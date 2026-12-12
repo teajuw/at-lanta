@@ -104,6 +104,14 @@ CREATE TABLE IF NOT EXISTS answer_evals (
     reason TEXT,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS vote_reasons (
+    id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL,
+    cluster_id INTEGER,
+    question TEXT,
+    reason TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cluster_entities (
     cluster_id INTEGER NOT NULL,
     entity_id INTEGER NOT NULL,
