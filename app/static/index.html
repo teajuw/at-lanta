@@ -168,6 +168,10 @@
   .dlg-actions button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 9px; padding: 6px 12px; }
 
   button.voted { border-color: var(--accent) !important; background: var(--accent-soft) !important; color: var(--accent) !important; font-weight: 600; }
+  /* visitors who are not on the host machine get channels and chat only */
+  .app.public, .app.public.collapsed { grid-template-columns: 230px minmax(0, 1fr); }
+  .app.public .board, .app.public #panelToggle { display: none !important; }
+  @media (max-width: 768px) { .app.public, .app.public.collapsed { grid-template-columns: minmax(0, 1fr); } }
   /* phones: one column, channel picker in the top bar, composer pinned to the bottom, panel behind a button */
   .m-brand, #roomSelect { display: none; }
   @media (max-width: 768px) {
@@ -328,7 +332,9 @@ async function loadMessages(force) {
 }
 
 const VOTER = localStorage.getItem("atlanta-voter") || (() => { const v = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem("atlanta-voter", v); return v; })();
-const ON_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+// the side panel, ratings and run-now are for the host machine; add ?visitor to preview what everyone else sees
+const ON_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !/[?&]visitor/.test(location.search);
+if (!ON_HOST) document.querySelector(".app").classList.add("public");
 const MOBILE = matchMedia("(max-width: 768px)");
 let boardAll = false;
 async function loadBoard() {
