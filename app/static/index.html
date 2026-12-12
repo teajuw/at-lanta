@@ -3,150 +3,236 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ATLas · the communal city agent</title>
+<title>@tlanta · the city's shared agent</title>
 <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
 <style>
   :root {
     --bg: #f6f4ef; --panel: #fffdf9; --ink: #1d1b18; --muted: #6f6a61; --line: #e4dfd5;
     --accent: #c2410c; --accent-soft: #fdebdc; --good: #166534; --good-soft: #e3f3e6;
-    --warn: #92400e; --warn-soft: #fdf0cf;
+    --warn: #92400e; --warn-soft: #fdf0cf; --agent-bg: #fff7ee;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #151412; --panel: #1e1c19; --ink: #f1ede6; --muted: #a39c90; --line: #34302a;
       --accent: #fb923c; --accent-soft: #3a2415; --good: #86efac; --good-soft: #17301f;
-      --warn: #fcd34d; --warn-soft: #3a2e10;
+      --warn: #fcd34d; --warn-soft: #3a2e10; --agent-bg: #261d14;
     }
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
-  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding: 18px 24px 10px; }
-  h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
-  h1 span { color: var(--accent); }
-  .tag { color: var(--muted); }
-  .stats { margin-left: auto; display: flex; gap: 18px; }
-  .stat b { font-size: 20px; font-variant-numeric: tabular-nums; display: block; line-height: 1.1; }
-  .stat { font-size: 12px; color: var(--muted); }
-  .stat b { color: var(--ink); }
-  main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; padding: 8px 24px 32px; align-items: start; max-width: 1280px; margin: 0 auto; }
-  header { max-width: 1280px; margin: 0 auto; }
-  .wide { grid-column: 1 / -1; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
-  form { display: flex; gap: 8px; }
-  input[type=text] { flex: 1; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
-  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-  button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 12px 18px; font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  #boardPanel h2 { font-size: 24px; text-transform: none; letter-spacing: -0.01em; color: var(--ink); margin-bottom: 14px; }
-  .topic { margin-bottom: 14px; }
-  .topic-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 600; font-size: 18px; margin-bottom: 6px; cursor: pointer; }
-  .topic-head .count { margin-left: auto; font-size: 20px; color: var(--ink); }
-  .track { font: 12px ui-monospace, Menlo, monospace; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-weight: 400; }
-  .topic .qs { display: none; padding: 2px 0 4px 4px; }
-  .topic.open .qs { display: block; }
-  .note { color: var(--muted); font-size: 13px; margin-top: 6px; }
-  .bar { height: 9px; border-radius: 5px; background: var(--line); margin-bottom: 6px; overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; transition: width .5s; }
-  .q { display: flex; gap: 8px; padding: 4px 0; cursor: pointer; color: var(--ink); align-items: baseline; }
-  .q:hover .qt { text-decoration: underline; }
-  .count { font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; color: var(--accent); min-width: 26px; }
-  .qt { flex: 1; font-size: 14px; }
-  .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
-  .pill.reused { background: var(--good-soft); color: var(--good); }
-  .pill.fresh { background: var(--accent-soft); color: var(--accent); }
-  .pill.stale { background: var(--warn-soft); color: var(--warn); }
-  .pill.plain { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
-  #log { margin: 12px 0 0; color: var(--muted); font-size: 13px; min-height: 0; }
-  #log div { padding: 1px 0; overflow-wrap: anywhere; }
-  #log code { font-size: 12px; }
-  #answer { margin-top: 14px; }
-  #answer h3 { margin: 0 0 6px; font-size: 18px; }
-  .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+  .app { display: grid; grid-template-columns: 230px minmax(0, 1fr) 360px; height: 100vh; }
+  @media (max-width: 1000px) { .app { grid-template-columns: 190px minmax(0, 1fr); } .board { display: none; } }
+  @media (max-width: 640px) { .app { grid-template-columns: 1fr; } .rail { display: none; } }
+
+  .rail { border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+  .logo { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; padding: 0 8px; }
+  .logo span { color: var(--accent); }
+  .tagline { color: var(--muted); font-size: 13px; padding: 0 8px 12px; }
+  .rail h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 10px 8px 4px; }
+  .room { padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+  .room:hover { background: var(--panel); }
+  .room.active { background: var(--accent-soft); }
+  .room b { display: block; }
+  .room.active b { color: var(--accent); }
+  .room small { color: var(--muted); font-size: 12px; line-height: 1.3; display: block; }
+  .me { margin-top: auto; padding: 8px; }
+  .me label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; width: 100%; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .chat { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+  .chat-head { padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  .chat-head b { font-size: 18px; }
+  .chat-head span { color: var(--muted); margin-left: 8px; font-size: 14px; }
+  #messages { flex: 1; overflow-y: auto; padding: 14px 20px; }
+  .msg { padding: 8px 10px; border-radius: 10px; margin-bottom: 4px; }
+  .msg:hover { background: var(--panel); }
+  .msg.agent { background: var(--agent-bg); border: 1px solid var(--line); margin: 8px 0; }
+  .who { font-weight: 700; }
+  .msg.agent .who { color: var(--accent); }
+  .when { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .parent { font-size: 13px; color: var(--muted); border-left: 3px solid var(--line); padding-left: 8px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mention { color: var(--accent); font-weight: 600; background: var(--accent-soft); border-radius: 4px; padding: 0 3px; }
   .md { overflow-wrap: anywhere; }
+  .md > :first-child { margin-top: 4px; } .md > :last-child { margin-bottom: 4px; }
   .md a { color: var(--accent); }
-  .md pre { white-space: pre-wrap; }
   .md table { border-collapse: collapse; display: block; overflow-x: auto; }
   .md td, .md th { border: 1px solid var(--line); padding: 4px 8px; }
-  .sub { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
-  .sub a { color: var(--accent); overflow-wrap: anywhere; }
-  .sub ul { margin: 4px 0 0; padding-left: 18px; }
-  .chip { display: inline-block; margin: 3px 4px 0 0; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; font-size: 13px; }
-  .chip:hover { border-color: var(--accent); }
-  .chip small { color: var(--muted); }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  .actions button { font-size: 13px; }
-  .empty { color: var(--muted); font-size: 14px; }
-  .ent { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; cursor: pointer; }
-  .ent:hover span:first-child { text-decoration: underline; }
-  .ent small { color: var(--muted); white-space: nowrap; }
-  #monitorOut { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .md h1, .md h2, .md h3 { font-size: 16px; margin: 10px 0 4px; }
+  .pending { color: var(--muted); font-style: italic; }
+  .pending::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap; margin-right: 4px; }
+  .pill.reused { background: var(--good-soft); color: var(--good); }
+  .pill.fresh { background: var(--accent-soft); color: var(--accent); }
+  .pill.plain { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  details { font-size: 13px; margin-top: 4px; }
+  details summary { cursor: pointer; color: var(--muted); }
+  details a { color: var(--accent); overflow-wrap: anywhere; }
+  details ul { margin: 4px 0; padding-left: 18px; }
+  .tools { display: flex; gap: 6px; margin-top: 4px; opacity: 0; transition: opacity .1s; }
+  .msg:hover .tools, .msg.agent .tools { opacity: 1; }
+  .tools button { font: inherit; font-size: 12px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 7px; padding: 1px 8px; }
+  .tools button:hover { color: var(--ink); border-color: var(--accent); }
+  .composer { border-top: 1px solid var(--line); padding: 10px 20px 16px; }
+  #replying { font-size: 13px; color: var(--muted); margin-bottom: 6px; display: none; }
+  #replying button { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
+  .composer form { display: flex; gap: 8px; }
+  .composer textarea { resize: none; height: 44px; }
+  button.primary { font: inherit; cursor: pointer; background: var(--accent); border: 1px solid var(--accent); color: #fff; border-radius: 9px; padding: 0 18px; font-weight: 600; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .hint code { color: var(--accent); font-weight: 600; cursor: pointer; }
+  .empty { color: var(--muted); text-align: center; margin-top: 15vh; }
+
+  .board { border-left: 1px solid var(--line); padding: 18px 18px; overflow-y: auto; height: 100vh; }
+  .board h2 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .stats { display: flex; gap: 16px; margin: 10px 0 16px; }
+  .stat { font-size: 12px; color: var(--muted); }
+  .stat b { font-size: 20px; color: var(--ink); display: block; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .topic { margin-bottom: 12px; }
+  .topic-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; cursor: pointer; margin-bottom: 5px; }
+  .topic-head .count { margin-left: auto; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .track { font: 11px ui-monospace, Menlo, monospace; padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-weight: 400; }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .5s; }
+  .qs { display: none; padding: 4px 0 0 2px; }
+  .topic.open .qs { display: block; }
+  .q { display: flex; gap: 8px; padding: 3px 0; cursor: pointer; font-size: 14px; align-items: baseline; }
+  .q:hover .qt { text-decoration: underline; }
+  .q .n { font-size: 12px; font-weight: 600; color: var(--accent); min-width: 24px; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 13px; }
+
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); max-width: 720px; width: 92vw; max-height: 85vh; padding: 20px 22px; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog h3 { margin: 0 0 8px; font-size: 19px; }
+  .dlg-actions { display: flex; gap: 8px; margin-top: 14px; }
+  .dlg-actions button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 9px; padding: 6px 12px; }
 </style>
 </head>
 <body>
-<header>
-  <h1><span>ATL</span>as</h1>
-  <div class="tag">Atlanta's communal city agent. Every answer is built from public web search, saved, and shared.</div>
-  <div class="stats">
-    <div class="stat"><b id="sAsks">0</b>questions asked</div>
-    <div class="stat"><b id="sAnswers">0</b>answers saved</div>
-    <div class="stat"><b id="sReused">0</b>searches saved by reuse</div>
-  </div>
-</header>
-<main>
-  <section class="panel wide">
-    <form id="form">
-      <input type="text" id="question" placeholder="Ask anything about the city…" autocomplete="off" autofocus>
-      <button class="primary" id="go">Ask</button>
-    </form>
-    <div id="log"></div>
-    <div id="answer"></div>
-  </section>
-
-  <section class="panel" id="boardPanel">
-    <h2>What <span id="city2">Atlanta</span> is asking about</h2>
-    <div id="board"><div class="empty">No questions yet. Ask the first one.</div></div>
-    <div class="note">Topics come from the questions themselves. Nobody picks a track. Click a topic to see its questions.</div>
-  </section>
-
-  <section>
-    <div class="panel">
-      <h2>Who is involved</h2>
-      <div id="entities"><div class="empty">People, agencies and businesses appear here as answers mention them. Each one links every question that involves it.</div></div>
+<div class="app">
+  <aside class="rail">
+    <div class="logo"><span>@</span>tlanta</div>
+    <div class="tagline">One shared agent for the whole city. Mention it in any room.</div>
+    <h2>Rooms</h2>
+    <div id="rooms"></div>
+    <div class="me">
+      <label for="name">Your display name</label>
+      <input id="name" maxlength="40" placeholder="Pick a name">
     </div>
-    <div class="panel" style="margin-top:16px">
-      <h2>Freshness monitor</h2>
-      <div class="empty">Re-reads the sources behind the most asked answers and flags any that changed.</div>
-      <div class="actions"><button id="monitor">Check top answers now</button></div>
-      <div id="monitorOut"></div>
+  </aside>
+
+  <section class="chat">
+    <div class="chat-head"><b id="roomName"></b><span id="roomAbout"></span></div>
+    <div id="messages"></div>
+    <div class="composer">
+      <div id="replying"></div>
+      <form id="form">
+        <textarea id="body" placeholder="Message the room. Mention @tlanta to ask the agent."></textarea>
+        <button class="primary">Send</button>
+      </form>
+      <div class="hint">Everyone in the room sees every message. Type <code id="insertMention">@tlanta</code> to ask the agent. Its answers are saved and reused across the city.</div>
     </div>
   </section>
-</main>
+
+  <aside class="board">
+    <h2>What <span id="city">Atlanta</span> is asking <span style="color:var(--accent)">@tlanta</span></h2>
+    <div class="note">Built from the questions in every room.</div>
+    <div class="stats">
+      <div class="stat"><b id="sAsks">0</b>questions</div>
+      <div class="stat"><b id="sAnswers">0</b>answers saved</div>
+      <div class="stat"><b id="sReused">0</b>reused</div>
+    </div>
+    <div id="board"><div class="note">No questions yet. Mention @tlanta in a room to start.</div></div>
+  </aside>
+</div>
+
+<dialog id="dlg"><div id="dlgBody"></div><div class="dlg-actions"><button id="dlgAsk">Ask this in the room</button><button id="dlgClose">Close</button></div></dialog>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const md = (s) => (window.marked && window.DOMPurify)
-  ? DOMPurify.sanitize(marked.parse(s || ""))
-  : "<pre>" + esc(s) + "</pre>";
+const md = (s) => (window.marked && window.DOMPurify) ? DOMPurify.sanitize(marked.parse(s || "")) : "<pre>" + esc(s) + "</pre>";
 const safeUrl = (u) => /^https?:\/\//i.test(u) ? esc(u) : "#";
 const api = async (path, opts) => {
   const r = await fetch(path, opts);
-  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+  if (!r.ok) { let t = await r.text(); try { t = JSON.parse(t).detail || t; } catch {} throw new Error(String(t).slice(0, 200)); }
   return r.json();
 };
-let busy = false;
+const time = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const human = (s) => esc(s).replace(/@tlanta\b/gi, '<span class="mention">@tlanta</span>');
+
+let ROOMS = [], room = location.hash.slice(1) || "town-hall", replyTo = null, lastJson = "", dlgQuestion = "", MSGS = [];
 const openTopics = new Set();
+$("name").value = localStorage.getItem("atlanta-name") || "";
+$("name").addEventListener("change", () => localStorage.setItem("atlanta-name", $("name").value.trim()));
+
+async function loadRooms() {
+  ROOMS = await api("/api/rooms");
+  if (!ROOMS.find((r) => r.id === room)) room = ROOMS[0].id;
+  $("rooms").innerHTML = ROOMS.map((r) => `
+    <div class="room${r.id === room ? " active" : ""}" data-room="${r.id}"><b># ${esc(r.name)}</b><small>${esc(r.about)}</small></div>`).join("");
+  const cur = ROOMS.find((r) => r.id === room);
+  $("roomName").textContent = "# " + cur.name; $("roomAbout").textContent = cur.about;
+}
+
+function sourcesHtml(list) {
+  return (list || []).length ? `<details><summary>${list.length} ${list.length === 1 ? "source" : "sources"}</summary><ul>${list.map((s) =>
+    `<li><a href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a></li>`).join("")}</ul></details>` : "";
+}
+
+function msgHtml(m) {
+  const parent = m.parent ? `<div class="parent">↪ <b>${esc(m.parent.author)}</b> ${esc(m.parent.body)}</div>` : "";
+  if (!m.is_agent) return `
+    <div class="msg" data-id="${m.id}">${parent}
+      <span class="who">${esc(m.author)}</span><span class="when">${time(m.created_at)}</span>
+      <div class="text">${human(m.body)}</div>
+      <div class="tools"><button data-reply="${m.id}">Reply</button></div>
+    </div>`;
+  if (m.pending) return `
+    <div class="msg agent" data-id="${m.id}">${parent}
+      <span class="who">@tlanta</span>
+      <div class="pending">${esc(m.body)}</div>
+    </div>`;
+  const k = m.meta || {}, pills = [];
+  if (k.kind === "reused") pills.push(`<span class="pill reused">Saved answer · asked ${k.ask_count} times</span>`);
+  if (k.kind === "new") pills.push('<span class="pill fresh">New answer · saved for the city</span>');
+  if (k.kind === "refreshed") pills.push('<span class="pill fresh">Refreshed from the web</span>');
+  if (k.topic) pills.push(`<span class="pill plain">${esc(k.topic)}</span>`);
+  return `
+    <div class="msg agent" data-id="${m.id}">${parent}
+      <span class="who">@tlanta</span><span class="when">${time(m.created_at)}</span> ${pills.join("")}
+      <div class="md">${md(m.body)}</div>
+      ${sourcesHtml(k.sources)}
+      <div class="tools">
+        <button data-reply="${m.id}">Reply</button>
+        ${k.cluster_id ? `<button data-vote="up" data-mid="${m.id}">👍 ${m.up || ""}</button><button data-vote="down" data-mid="${m.id}">👎 ${m.down || ""}</button>` : ""}
+      </div>
+    </div>`;
+}
+
+async function loadMessages(force) {
+  const data = await api(`/api/rooms/${room}/messages`);
+  const json = JSON.stringify(data.messages);
+  if (json === lastJson && !force) return;
+  lastJson = json; MSGS = data.messages;
+  const box = $("messages");
+  const open = new Set([...box.querySelectorAll("details[open]")].map((d) => d.closest(".msg").dataset.id));
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  box.innerHTML = data.messages.length ? data.messages.map(msgHtml).join("")
+    : `<div class="empty">Nobody has posted here yet.<br>Say hello, or ask <span class="mention">@tlanta</span> something.</div>`;
+  box.querySelectorAll(".md a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+  open.forEach((id) => box.querySelector(`.msg[data-id="${id}"] details`)?.setAttribute("open", ""));
+  if (atBottom || force) box.scrollTop = box.scrollHeight;
+}
 
 async function loadBoard() {
   const b = await api("/api/board");
-  $("city2").textContent = b.city;
-  $("sAsks").textContent = b.stats.asks;
-  $("sAnswers").textContent = b.stats.answers;
-  $("sReused").textContent = b.stats.reused;
+  $("city").textContent = b.city;
+  $("sAsks").textContent = b.stats.asks; $("sAnswers").textContent = b.stats.answers; $("sReused").textContent = b.stats.reused;
   if (!b.topics.length) return;
   const max = Math.max(...b.topics.map((t) => t.asks));
   $("board").innerHTML = b.topics.map((t) => `
@@ -154,145 +240,69 @@ async function loadBoard() {
       <div class="topic-head">
         <span>${esc(t.topic)}</span>
         ${t.track && t.track !== "Other" ? `<span class="track">${esc(t.track)}</span>` : ""}
-        ${t.stale ? '<span class="pill stale">Source changed, needs refresh</span>' : ""}
         <span class="count">${t.asks}</span>
       </div>
       <div class="bar"><i style="width:${Math.round(100 * t.asks / max)}%"></i></div>
       <div class="qs">${t.questions.map((q) => `
-        <div class="q" data-cluster="${q.id}">
-          <span class="count">${q.ask_count}×</span>
-          <span class="qt">${esc(q.question)}</span>
-          ${q.stale ? '<span class="pill stale">stale</span>' : ""}
-        </div>`).join("")}</div>
+        <div class="q" data-cluster="${q.id}"><span class="n">${q.ask_count}×</span><span class="qt">${esc(q.question)}</span></div>`).join("")}</div>
     </div>`).join("");
 }
 
-async function loadEntities() {
-  const list = await api("/api/entities");
-  if (!list.length) return;
-  $("entities").innerHTML = list.map((e) => `
-    <div class="ent" data-entity="${e.id}">
-      <span>${esc(e.name)}</span>
-      <small>${esc(e.type)} · ${e.answers} ${e.answers === 1 ? "answer" : "answers"}</small>
-    </div>`).join("");
+function setReply(id) {
+  replyTo = id;
+  const m = MSGS.find((x) => x.id === id);
+  $("replying").style.display = id ? "block" : "none";
+  $("replying").innerHTML = id ? `Replying to <b>${esc(m?.author)}</b> <button id="cancelReply">cancel</button>` : "";
+  if (id) $("body").focus();
 }
 
-function refresh() { loadBoard().catch(() => {}); loadEntities().catch(() => {}); }
-
-function showCluster(c, badge) {
-  const pills = [];
-  if (badge === "reused") pills.push('<span class="pill reused">Reused a saved answer, no new search</span>');
-  if (badge === "fresh") pills.push('<span class="pill fresh">New answer, saved for everyone</span>');
-  if (badge === "refreshed") pills.push('<span class="pill fresh">Refreshed from the web</span>');
-  if (badge === "private") pills.push('<span class="pill plain">Not saved</span>');
-  if (c.stale) pills.push('<span class="pill stale">Stale</span>');
-  if (c.id) pills.push(`<span class="pill plain">Asked ${c.ask_count}×</span>`);
-  if (c.topic) pills.push(`<span class="pill plain">${esc(c.topic)}</span>`);
-  if (c.version > 1) pills.push(`<span class="pill plain">v${c.version}</span>`);
-  const others = (c.variants || []).filter((v) => v !== c.question);
-  $("answer").innerHTML = `
-    <h3>${esc(c.question)}</h3>
-    <div class="meta">${pills.join("")}</div>
-    ${c.stale ? `<div class="sub" style="border:0;margin:0 0 8px;padding:0;color:var(--warn)">${esc(c.stale_reason || "A source changed.")} The next ask refreshes it.</div>` : ""}
-    <div class="md">${md(c.answer)}</div>
-    ${(c.entities || []).length ? `<div class="sub"><b>Who is involved</b><br>${c.entities.map((e) =>
-      `<span class="chip" data-entity="${e.id}">${esc(e.name)} <small>${esc(e.type)}</small></span>`).join("")}</div>` : ""}
-    ${(c.sources || []).length ? `<div class="sub"><b>Sources</b><ul>${c.sources.map((s) =>
-      `<li><a href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a></li>`).join("")}</ul></div>` : ""}
-    ${others.length ? `<div class="sub"><b>Also asked as</b><ul>${others.map((v) => `<li>${esc(v)}</li>`).join("")}</ul></div>` : ""}
-    ${c.id ? `<div class="actions">
-      <button data-refresh="${esc(c.question)}">Refresh from the web</button>
-      ${c.stale ? "" : `<button data-simulate="${c.id}">Simulate a source change (demo)</button>`}
-    </div>` : ""}`;
-  document.querySelectorAll("#answer .md a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
-}
-
-async function ask(question, force = false) {
-  if (busy || !question.trim()) return;
-  busy = true; $("go").disabled = true;
-  $("log").innerHTML = ""; $("answer").innerHTML = "";
-  const log = (html) => { $("log").insertAdjacentHTML("beforeend", `<div>${html}</div>`); };
+async function send() {
+  const text = $("body").value.trim();
+  if (!text) return;
+  let name = $("name").value.trim();
+  if (!name) { name = "Neighbor " + Math.floor(100 + Math.random() * 900); $("name").value = name; localStorage.setItem("atlanta-name", name); }
+  $("body").value = "";
   try {
-    const res = await fetch("/api/ask", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, force }),
-    });
-    if (!res.ok) throw new Error((await res.text()).slice(0, 200));
-    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (!line) continue;
-        const ev = JSON.parse(line);
-        if (ev.type === "status") log(esc(ev.text));
-        else if (ev.type === "tool") log(`${ev.name === "tavily_search" ? "Searching" : "Reading"}: <code>${esc(ev.detail)}</code>`);
-        else if (ev.type === "answer") showCluster(ev.cluster, "fresh");
-        else if (ev.type === "error") log(`<span style="color:var(--warn)">${esc(ev.text)}</span>`);
-        else if (ev.type === "done") {
-          $("log").innerHTML = "";
-          showCluster(ev.cluster, ev.reused ? "reused" : ev.saved === false ? "private" : ev.refreshed ? "refreshed" : "fresh");
-        }
-      }
-    }
-  } catch (e) {
-    log(`<span style="color:var(--warn)">${esc(e.message)}</span>`);
-  } finally {
-    busy = false; $("go").disabled = false; refresh();
-    setTimeout(refresh, 4000);
-  }
+    await api(`/api/rooms/${room}/messages`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ author: name, body: text, reply_to: replyTo }) });
+    setReply(null);
+    await loadMessages(true);
+  } catch (e) { $("body").value = text; alert(e.message); }
 }
 
-async function showEntity(id) {
-  $("log").innerHTML = "<div>Loading the shared profile…</div>"; $("answer").innerHTML = "";
-  try {
-    const e = await api("/api/entities/" + id);
-    $("log").innerHTML = "";
-    $("answer").innerHTML = `
-      <h3>${esc(e.name)}</h3>
-      <div class="meta"><span class="pill plain">${esc(e.type)}</span><span class="pill plain">Shared profile</span></div>
-      <div class="md">${md(e.profile)}</div>
-      ${e.sources.length ? `<div class="sub"><b>Sources</b><ul>${e.sources.map((s) =>
-        `<li><a href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a></li>`).join("")}</ul></div>` : ""}
-      <div class="sub"><b>Questions that involve ${esc(e.name)}</b>
-        ${e.questions.map((q) => `<div class="q" data-cluster="${q.id}"><span class="count">${q.ask_count}×</span><span class="qt">${esc(q.question)}</span>${q.stale ? '<span class="pill stale">stale</span>' : ""}</div>`).join("")}
-      </div>`;
-  } catch (err) { $("log").innerHTML = `<div>${esc(err.message)}</div>`; }
-}
-
-$("form").addEventListener("submit", (e) => { e.preventDefault(); const q = $("question").value; $("question").value = ""; ask(q); });
+$("form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
+$("body").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+$("insertMention").addEventListener("click", () => { $("body").value = "@tlanta " + $("body").value; $("body").focus(); });
+$("dlgClose").addEventListener("click", () => $("dlg").close());
+$("dlgAsk").addEventListener("click", () => { $("dlg").close(); $("body").value = "@tlanta " + dlgQuestion; $("body").focus(); });
 
 document.addEventListener("click", async (e) => {
   const head = e.target.closest(".topic-head");
-  if (head) {
-    const el = head.parentElement, name = el.dataset.topic;
-    el.classList.toggle("open") ? openTopics.add(name) : openTopics.delete(name);
-    return;
-  }
-  const t = e.target.closest("[data-cluster],[data-entity],[data-refresh],[data-simulate]");
+  if (head) { const el = head.parentElement, n = el.dataset.topic; el.classList.toggle("open") ? openTopics.add(n) : openTopics.delete(n); return; }
+  if (e.target.id === "cancelReply") return setReply(null);
+  const t = e.target.closest("[data-room],[data-reply],[data-vote],[data-cluster]");
   if (!t) return;
-  if (t.dataset.cluster) { $("log").innerHTML = ""; showCluster(await api("/api/clusters/" + t.dataset.cluster)); window.scrollTo({ top: 0, behavior: "smooth" }); }
-  else if (t.dataset.entity) { showEntity(t.dataset.entity); window.scrollTo({ top: 0, behavior: "smooth" }); }
-  else if (t.dataset.refresh) ask(t.dataset.refresh, true);
-  else if (t.dataset.simulate) { showCluster(await api(`/api/clusters/${t.dataset.simulate}/simulate-change`, { method: "POST" })); refresh(); }
+  if (t.dataset.room) { room = t.dataset.room; location.hash = room; lastJson = ""; setReply(null); await loadRooms(); await loadMessages(true); }
+  else if (t.dataset.reply) setReply(+t.dataset.reply);
+  else if (t.dataset.vote) { await api(`/api/messages/${t.dataset.mid}/vote?up=${t.dataset.vote === "up"}`, { method: "POST" }); loadMessages(); }
+  else if (t.dataset.cluster) {
+    const c = await api("/api/clusters/" + t.dataset.cluster);
+    dlgQuestion = c.question;
+    const others = (c.variants || []).filter((v) => v !== c.question);
+    $("dlgBody").innerHTML = `<h3>${esc(c.question)}</h3>
+      <span class="pill reused">Asked ${c.ask_count} times</span><span class="pill plain">${esc(c.topic)}</span>
+      <div class="md">${md(c.answer)}</div>${sourcesHtml(c.sources)}
+      ${others.length ? `<details><summary>Also asked as</summary><ul>${others.map((v) => `<li>${esc(v)}</li>`).join("")}</ul></details>` : ""}`;
+    $("dlgBody").querySelectorAll(".md a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+    $("dlg").showModal();
+  }
 });
 
-$("monitor").addEventListener("click", async () => {
-  $("monitor").disabled = true; $("monitorOut").textContent = "Re-reading sources…";
-  try {
-    const r = await api("/api/monitor/run", { method: "POST" });
-    $("monitorOut").textContent = r.checked
-      ? `Checked ${r.checked} ${r.checked === 1 ? "answer" : "answers"}. ${r.flagged ? r.flagged + " flagged as stale." : "No source changes found."}`
-      : "Nothing to check yet.";
-  } catch (e) { $("monitorOut").textContent = e.message; }
-  $("monitor").disabled = false; refresh();
-});
-
-refresh();
-setInterval(refresh, 8000);
+(async () => {
+  await loadRooms(); await loadMessages(true); loadBoard().catch(() => {});
+  setInterval(() => loadMessages().catch(() => {}), 1500);
+  setInterval(() => loadBoard().catch(() => {}), 4000);
+})();
 </script>
 </body>
 </html>

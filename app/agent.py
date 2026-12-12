@@ -112,43 +112,64 @@ def _json_call(system: str, user: str, schema: dict) -> dict:
 TRIAGE_SCHEMA = {
     "type": "object",
     "properties": {
+        "is_question": {"type": "boolean"},
+        "question": {"type": "string", "description": "the request as one standalone question"},
         "match_id": {"type": "integer", "description": "id of the saved question it matches, or 0 for none"},
         "topic": {"type": "string", "description": "topic label, 2 to 4 words"},
         "track": {"type": "string", "enum": ["City Hall", "Main Street", "Ready", "Other"]},
-        "shareable": {"type": "boolean"},
     },
-    "required": ["match_id", "topic", "track", "shareable"],
+    "required": ["is_question", "question", "match_id", "topic", "track"],
     "additionalProperties": False,
 }
 
 
-def triage(question: str) -> dict:
+def triage(message: str, context: str = "") -> dict:
+    """Turn a chat mention into a standalone question and match it against saved answers."""
     saved = db.rows("SELECT id, question, topic FROM clusters ORDER BY ask_count DESC, id DESC LIMIT 300")
     topics = sorted({s["topic"] for s in saved})
     system = (
-        f"You triage questions for a shared public Q&A agent for {CITY}. Answers are saved and reused "
-        "for everyone who asks the same thing.\n"
+        f"You are the inbox triage step for @tlanta, a shared AI agent that residents of {CITY} mention in "
+        "public group chat rooms. Its answers are saved and reused for everyone who asks the same thing.\n"
+        "- is_question: true if the message asks for information that a web search could answer. False for "
+        "greetings, thanks, or chat that needs only a short reply.\n"
+        "- question: the request rewritten as one standalone question, using the recent chat only to resolve "
+        "what 'it', 'that' or 'there' refer to. Leave out names of chat members.\n"
         "- match_id: the id of a saved question with the same information need, meaning its saved answer "
-        "would fully answer the new question. Different wording is fine. A different place, date, agency or "
+        "would fully answer this one. Different wording is fine. A different place, date, agency or "
         "specific detail is not a match. Use 0 when nothing matches.\n"
         "- topic: what residents care about here, as a label of 2 to 4 words in sentence case, such as "
         "'Water bills and outages', 'MARTA service changes', 'Business licenses and permits'. Several "
         "different questions should share one topic, so reuse an existing topic whenever one fits.\n"
         "- track: 'City Hall' for dealing with local government (permits, meetings, rules, services, who to "
         "call); 'Main Street' for building and running a local business; 'Ready' for weather, disasters, "
-        "outages, road closures and where to get help; 'Other' for anything else.\n"
-        "- shareable: false only if the question contains private personal details (names of private "
-        "individuals, addresses, account or health details) that should not be saved for others."
+        "outages, road closures and where to get help; 'Other' for anything else."
     )
     user = (
         f"Existing topics: {json.dumps(topics)}\n\n"
         f"Saved questions:\n{json.dumps(saved, ensure_ascii=False)}\n\n"
-        f"New question: {question}"
+        f"Recent chat in the room (oldest first):\n{context or '(none)'}\n\n"
+        f"Message mentioning @tlanta: {message}"
     )
     result = _json_call(system, user, TRIAGE_SCHEMA)
     if result["match_id"] not in {s["id"] for s in saved}:
         result["match_id"] = 0
     return result
+
+
+def chat_reply(message: str, context: str) -> str:
+    """A short conversational reply for mentions that are not questions."""
+    response = _create(
+        model=MODEL,
+        max_tokens=1000,
+        system=(
+            f"You are @tlanta, a friendly shared AI agent in a public {CITY} community chat. Reply in one or "
+            "two sentences. If asked what you do: residents mention you with a question, you search the "
+            "public web, and your answers are saved and reused for the whole city."
+        ),
+        messages=[{"role": "user", "content": f"Recent chat:\n{context}\n\nMessage to you: {message}"}],
+        output_config={"effort": "low"},
+    )
+    return "\n".join(b.text for b in response.content if b.type == "text").strip() or "I'm here."
 
 
 # ---------- 2. answer with Tavily tools ----------
@@ -181,9 +202,12 @@ def _run_tool(name: str, args: dict, seen: dict[str, str]) -> dict:
 def answer(question: str, max_turns: int = 6) -> Iterator[dict]:
     """Yield {"type": "tool", ...} events as Claude searches, then one {"type": "answer", ...}."""
     system = (
-        f"Today is {time.strftime('%Y-%m-%d')}. You are the communal city agent for {CITY}: a public "
-        "assistant whose answers are saved and shown to every resident who asks the same question. "
-        f"Assume questions are about {CITY} unless they say otherwise. Use the search tools to find current, "
+        f"Today is {time.strftime('%Y-%m-%d')}. You are @tlanta, the communal city agent for {CITY}: a public "
+        "assistant that residents mention in shared chat rooms. Your answers are saved and shown to every "
+        "resident who asks the same question. Keep it tight enough to read in a chat: a few short "
+        "paragraphs or a short list. "
+        f"Assume questions are about {CITY} unless they say otherwise. Always run at least one tavily_search "
+        "before answering, and never answer from memory alone. Use the search tools to find current, "
         "official or well-sourced information, then answer directly in short Markdown that any resident "
         "could reuse. Lead with the answer. Cite the source URL for every fact as a Markdown link. "
         "Do not address or mention the individual asker."

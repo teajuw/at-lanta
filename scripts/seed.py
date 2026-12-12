@@ -1,39 +1,49 @@
-"""Warm up the board before a demo: asks a handful of questions, some reworded, against a running server.
+"""Warm up the rooms before a demo: posts a short conversation in each room, with @tlanta mentions.
 
     uv run scripts/seed.py            # server must be running on http://127.0.0.1:8000
 """
 
 import json
 import sys
+import time
 import urllib.request
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
-QUESTIONS = [
-    "How do I dispute a high water bill in Atlanta?",
-    "My water bill is way too high, how do I contest it?",
-    "who do I call about a wrong water bill",
-    "What MARTA service changes are happening right now?",
-    "Is MARTA changing any bus routes?",
-    "How do I get a business license in Atlanta?",
-    "what do I need to open a small business in the city of Atlanta",
-    "steps to get an Atlanta business license",
-    "When is the next Atlanta City Council meeting and what is on the agenda?",
-    "Where can I find a warming center in Atlanta when it freezes?",
-    "How do I appeal my Fulton County property tax assessment?",
-    "What is the latest on BeltLine construction?",
-    "How do I dispute my Atlanta water bill?",
+# (room, author, message). Reworded repeats show reuse and push counts up.
+SCRIPT = [
+    ("town-hall", "Dana", "Did anyone else's water bill double this month?"),
+    ("town-hall", "Marcus", "Mine too. @tlanta how do I dispute a high water bill?"),
+    ("town-hall", "Priya", "@tlanta when is the next Atlanta City Council meeting and where can I see the agenda?"),
+    ("town-hall", "Luis", "@tlanta my water bill is way too high, how do I contest it"),
+    ("main-street", "Keisha", "Thinking about opening a coffee cart near the BeltLine."),
+    ("main-street", "Keisha", "@tlanta what do I need to get a business license in Atlanta?"),
+    ("main-street", "Sam", "@tlanta are there city grants for small businesses right now?"),
+    ("main-street", "Joy", "@tlanta steps to get an Atlanta business license?"),
+    ("ready", "Andre", "It's supposed to freeze this week."),
+    ("ready", "Andre", "@tlanta where are the warming centers when it freezes?"),
+    ("ready", "Mei", "@tlanta how do I report a power outage and check when it will be fixed?"),
+    ("general", "Tasha", "@tlanta what MARTA service changes are happening right now?"),
+    ("general", "Ben", "@tlanta who do I call about a wrong water bill"),
+    ("general", "Rosa", "@tlanta is MARTA changing any bus routes?"),
 ]
 
-for q in QUESTIONS:
+
+def call(path, payload=None):
     req = urllib.request.Request(
-        BASE + "/api/ask", data=json.dumps({"question": q}).encode(), headers={"Content-Type": "application/json"}
+        BASE + path,
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"Content-Type": "application/json"},
     )
-    last = {}
-    with urllib.request.urlopen(req, timeout=300) as res:
-        for line in res:
-            if line.strip():
-                last = json.loads(line)
-    if last.get("type") == "error":
-        print(f"FAILED  {q}\n        {last['text']}")
-        break
-    print(f"{'reused' if last.get('reused') else 'new   '}  {q}")
+    with urllib.request.urlopen(req, timeout=60) as res:
+        return json.load(res)
+
+
+for room, author, body in SCRIPT:
+    call(f"/api/rooms/{room}/messages", {"author": author, "body": body})
+    print(f"#{room:12} {author}: {body}")
+    # wait for the agent to answer before the next message, so reworded repeats find the saved answer
+    for _ in range(300):
+        if call(f"/api/rooms/{room}/messages")["inbox_pending"] == 0:
+            break
+        time.sleep(1)
+print("Done.")

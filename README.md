@@ -1,20 +1,16 @@
-# ATLas
+# @tlanta
 
-Atlanta's communal city agent.
-
-A city agent that gets smarter with every question. A normal chat with Claude is one to one. Here, every answer is built from public web search, so it is saved and shared: the next resident who asks the same thing gets it instantly, and the questions themselves show what the city cares about.
+One shared AI agent for the whole city, living in public group chat rooms. A normal chat with Claude is one to one. Here, residents talk to each other in shared rooms and mention `@tlanta` when they want an answer. Every answer is built from public web search, so it is saved and reused: the next person who asks the same thing, in any room, gets it at once, and the questions themselves show what the city cares about.
 
 Built at Claude x Tavily Build Day Atlanta on Claude and Tavily. The tool loop borrows from the [Tavily hackathon starter](https://github.com/lakshyaag-tavily/tavily-hackathon-starter).
 
-## What it does
+## How it works
 
-1. **Ask.** Claude first checks the question against every saved question. If one has the same information need, the saved answer is reused and its count goes up. No new search.
-2. **Answer and save.** Otherwise Claude answers with Tavily search and extract, and the question, answer and source URLs are saved for everyone.
-3. **Trending board.** Each question gets a topic (for example "Water bills and outages") and a track (City Hall, Main Street, Ready). Counts roll up into "What Atlanta is asking about". Nobody picks a track; the topics come from the questions.
-4. **Entities.** The people, agencies, businesses and programs in each answer are pulled out and linked. One entity ties together every question that involves it, and has one shared profile built from a Tavily search.
-5. **Freshness monitor.** Each saved answer keeps a hash of its source pages (Tavily extract). "Check top answers now" re-reads them, and a changed page flags the answer as stale. The next ask refreshes it from the web.
-
-Questions with private personal details are answered but not saved.
+- **Rooms.** Town Hall (local government), Main Street (local business), Ready for Anything (weather, outages, help) and General. Everyone sees every message and can reply to anyone. Pick a display name; no account needed today.
+- **Inbox.** A message that mentions `@tlanta` writes an event to an inbox table. A worker loop claims events and posts the agent's reply back into the room. This is the always-on agent pattern in its smallest form: inbox in, room message out, saved answers as shared memory.
+- **Triage.** Claude turns the mention into a standalone question, using recent chat only to resolve references, and checks it against every saved question by meaning, not wording. "Why is my water bill high" and "water bill went up?" are the same question.
+- **Reuse or search.** A match reuses the saved answer and bumps its count ("asked 14 times"). Anything new is answered with Tavily search and extract, with sources, and saved for the city.
+- **Board.** Each question gets a topic and a track. The side panel shows what the city is asking @tlanta, across all rooms.
 
 ## Run it
 
@@ -26,31 +22,35 @@ cp .env.example .env      # paste both keys into .env
 uv run uvicorn app.main:app --port 8000
 ```
 
-Open http://127.0.0.1:8000. To fill the board before a demo, with the server running:
+Open http://127.0.0.1:8000. To fill the rooms before a demo, with the server running:
 
 ```bash
 uv run scripts/seed.py
 ```
 
+To start over, stop the server and delete `communal.db`.
+
 ## Demo script
 
-1. Ask a new question. Watch the searches, then the saved answer with sources and entities.
-2. Ask it again in different words. It comes back at once, marked as reused, and the count goes up.
-3. Open the board: topics and counts built from the questions.
-4. Click an entity to see its shared profile and every question it links.
-5. Click "Simulate a source change (demo)" on an answer, or run the monitor. The answer is flagged stale, and asking again refreshes it.
+1. Open two browser windows with different display names. Chat in Town Hall and reply to each other.
+2. Mention `@tlanta` with a question. Watch it search, then answer with sources.
+3. In another room, ask the same thing in different words. The saved answer comes back at once, with its count.
+4. Point at the board: topics and counts built from the questions in every room.
 
 ## Layout
 
-- `app/agent.py`: Claude and Tavily calls (triage, answer loop, entities, source checks)
+- `app/worker.py`: rooms, the inbox and the worker loop
+- `app/agent.py`: Claude and Tavily calls (triage, answer loop)
 - `app/main.py`: FastAPI routes
 - `app/db.py`: SQLite storage (`communal.db`)
-- `app/static/index.html`: the page
+- `app/static/index.html`: the page (polls every 1.5 seconds)
 
 Settings in `.env`: `CITY` (default Atlanta), `CLAUDE_MODEL` (default `claude-opus-5-5`), `DB_PATH`.
 
-## Limits
+## Roadmap
 
-- Matching sends the saved question list to Claude, which is fine for hundreds of questions. Past that it needs embeddings.
-- The monitor hashes whole pages, so pages with rotating content can flag as changed when the facts did not.
-- No sign-in or rate limiting. Do not put it on the public internet with your keys as is.
+- Google sign-in in place of free-text display names
+- Scheduled runs: a daily digest per room, and source monitoring that refreshes stale answers (the source-hash check is already in `agent.check_sources`)
+- Entities: shared profiles of the agencies, people and businesses that answers mention (extraction is already in `agent.extract_entities`)
+- Embeddings for matching once there are thousands of saved questions
+- Moderation and rate limits before any public launch

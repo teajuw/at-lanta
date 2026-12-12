@@ -49,6 +49,28 @@ CREATE TABLE IF NOT EXISTS entities (
     profile_sources TEXT,
     profiled_at REAL
 );
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    room TEXT NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    reply_to INTEGER,
+    is_agent INTEGER NOT NULL DEFAULT 0,
+    pending INTEGER NOT NULL DEFAULT 0,
+    meta TEXT,
+    up INTEGER NOT NULL DEFAULT 0,
+    down INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS inbox (
+    id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL,
+    room TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    error TEXT,
+    created_at REAL NOT NULL,
+    done_at REAL
+);
 CREATE TABLE IF NOT EXISTS cluster_entities (
     cluster_id INTEGER NOT NULL,
     entity_id INTEGER NOT NULL,
@@ -154,3 +176,21 @@ def cluster_detail(cluster_id: int) -> dict | None:
         )
     ]
     return cl
+
+
+def post_message(room: str, author: str, body: str, reply_to: int | None = None,
+                 is_agent: bool = False, pending: bool = False) -> int:
+    return execute(
+        "INSERT INTO messages (room, author, body, reply_to, is_agent, pending, created_at) VALUES (?,?,?,?,?,?,?)",
+        (room, author, body, reply_to, int(is_agent), int(pending), now()),
+    )
+
+
+def claim_inbox() -> dict | None:
+    """Atomically take the oldest pending inbox event."""
+    with conn() as c:
+        r = c.execute("SELECT * FROM inbox WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
+        if not r:
+            return None
+        c.execute("UPDATE inbox SET status='processing' WHERE id=?", (r["id"],))
+        return dict(r)

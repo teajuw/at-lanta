@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import FileResponse, StreamingResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import agent, db  # noqa: E402
+from . import agent, db, worker  # noqa: E402
 
 app = FastAPI(title="ATLas")
 db.init()
@@ -67,8 +67,8 @@ def _ask_events(question: str, force: bool):
         else:
             result = event
 
-    if not result["ok"] or not t["shareable"]:
-        db.log_ask(None, question if t["shareable"] else "(private question, not saved)", reused=False)
+    if not result["ok"]:
+        db.log_ask(None, question, reused=False)
         yield {
             "type": "done",
             "reused": False,
@@ -191,6 +191,63 @@ def simulate_change(cluster_id: int):
         "UPDATE clusters SET stale=1, stale_reason='Simulated source change (demo)' WHERE id=?", (cluster_id,)
     )
     return db.cluster_detail(cluster_id)
+
+
+# ---------- rooms: the shared group chat ----------
+
+
+class Post(BaseModel):
+    author: str
+    body: str
+    reply_to: int | None = None
+
+
+@app.on_event("startup")
+def _start_worker():
+    worker.start()
+
+
+@app.get("/api/rooms")
+def rooms():
+    counts = {r["room"]: r["n"] for r in db.rows("SELECT room, COUNT(*) n FROM messages GROUP BY room")}
+    return [{"id": k, **v, "messages": counts.get(k, 0)} for k, v in worker.ROOMS.items()]
+
+
+@app.get("/api/rooms/{room}/messages")
+def room_messages(room: str, limit: int = 150):
+    if room not in worker.ROOMS:
+        raise HTTPException(404, "No such room.")
+    found = db.rows("SELECT * FROM messages WHERE room=? ORDER BY id DESC LIMIT ?", (room, limit))[::-1]
+    by_id = {m["id"]: m for m in found}
+    for m in found:
+        m["meta"] = json.loads(m["meta"]) if m["meta"] else None
+        parent = by_id.get(m["reply_to"]) or (db.row("SELECT author, body FROM messages WHERE id=?", (m["reply_to"],)) if m["reply_to"] else None)
+        m["parent"] = {"author": parent["author"], "body": parent["body"][:140]} if parent else None
+    pending = db.row("SELECT COUNT(*) n FROM inbox WHERE status IN ('pending','processing')")["n"]
+    return {"messages": found, "inbox_pending": pending}
+
+
+@app.post("/api/rooms/{room}/messages")
+def post_message(room: str, body: Post):
+    if room not in worker.ROOMS:
+        raise HTTPException(404, "No such room.")
+    author = body.author.strip()[:40] or "Neighbor"
+    text = body.body.strip()[:4000]
+    if not text:
+        raise HTTPException(400, "Write a message.")
+    if author.lower().lstrip("@") in ("tlanta", "atlanta"):
+        raise HTTPException(400, "That name is taken by the agent.")
+    mid = db.post_message(room, author, text, body.reply_to)
+    # a mention, or a reply to one of @tlanta's messages that mentions it, goes to the agent's inbox
+    if worker.MENTION.search(text):
+        worker.enqueue(mid, room)
+    return {"id": mid}
+
+
+@app.post("/api/messages/{message_id}/vote")
+def vote(message_id: int, up: bool = True):
+    db.execute(f"UPDATE messages SET {'up' if up else 'down'}={'up' if up else 'down'}+1 WHERE id=? AND is_agent=1", (message_id,))
+    return db.row("SELECT up, down FROM messages WHERE id=?", (message_id,))
 
 
 @app.get("/")
