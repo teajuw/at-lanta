@@ -104,6 +104,21 @@ CREATE TABLE IF NOT EXISTS answer_evals (
     reason TEXT,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS votes (
+    message_id INTEGER NOT NULL,
+    voter TEXT NOT NULL,
+    vote INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (message_id, voter)
+);
+CREATE TABLE IF NOT EXISTS vote_reasons (
+    id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL,
+    cluster_id INTEGER,
+    question TEXT,
+    reason TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cluster_entities (
     cluster_id INTEGER NOT NULL,
     entity_id INTEGER NOT NULL,
@@ -132,6 +147,14 @@ def init() -> None:
             c.execute("ALTER TABLE asks ADD COLUMN room TEXT")
         except sqlite3.OperationalError:
             pass
+        # votes cast before one-vote-per-person existed are kept as one placeholder voter per answer
+        if not c.execute("SELECT 1 FROM votes LIMIT 1").fetchone():
+            for m in c.execute("SELECT id, up, down FROM messages WHERE up>0 OR down>0").fetchall():
+                for kind, n in ((1, m["up"]), (-1, m["down"])):
+                    c.executemany("INSERT OR IGNORE INTO votes (message_id, voter, vote, created_at) VALUES (?,?,?,?)",
+                                  [(m["id"], f"earlier-{kind}-{i}", kind, now()) for i in range(min(n, 1))])
+                # repeat presses by one person used to count more than once: keep one per answer
+                c.execute("UPDATE messages SET up=MIN(up,1), down=MIN(down,1) WHERE id=?", (m["id"],))
         try:  # follow-up events: a deeper second pass on a question the first pass could not answer
             c.execute("ALTER TABLE inbox ADD COLUMN followup TEXT")
         except sqlite3.OperationalError:

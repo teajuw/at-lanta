@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
+import time
 from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 
 load_dotenv(find_dotenv(usecwd=True))
 
-from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.responses import FileResponse, StreamingResponse  # noqa: E402
+from fastapi import FastAPI, HTTPException, Request  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from . import agent, db, worker  # noqa: E402
@@ -114,17 +116,25 @@ def ask(body: Ask):
 
 
 @app.get("/api/board")
-def board():
-    clusters = db.rows(
-        "SELECT id, question, topic, track, ask_count, stale, version, updated_at FROM clusters ORDER BY ask_count DESC, updated_at DESC"
-    )
+def board(room: str | None = None):
+    """Trending topics. With a room, counts only the questions asked in that room."""
+    if room:
+        clusters = db.rows(
+            "SELECT c.id, c.question, c.topic, c.track, COUNT(a.id) ask_count, c.stale, c.version, c.updated_at "
+            "FROM clusters c JOIN asks a ON a.cluster_id=c.id AND a.room=? GROUP BY c.id "
+            "ORDER BY ask_count DESC, c.updated_at DESC", (room,))
+    else:
+        clusters = db.rows(
+            "SELECT id, question, topic, track, ask_count, stale, version, updated_at FROM clusters ORDER BY ask_count DESC, updated_at DESC"
+        )
     topics: dict[str, dict] = {}
     for c in clusters:
         t = topics.setdefault(c["topic"], {"topic": c["topic"], "track": c["track"], "asks": 0, "stale": 0, "questions": []})
         t["asks"] += c["ask_count"]
         t["stale"] += c["stale"]
         t["questions"].append(c)
-    stats = db.row("SELECT COUNT(*) asks, COALESCE(SUM(reused),0) reused FROM asks")
+    stats = (db.row("SELECT COUNT(*) asks, COALESCE(SUM(reused),0) reused FROM asks WHERE room=?", (room,)) if room
+             else db.row("SELECT COUNT(*) asks, COALESCE(SUM(reused),0) reused FROM asks"))
     return {
         "city": agent.CITY,
         "topics": sorted(topics.values(), key=lambda t: -t["asks"]),
@@ -217,12 +227,14 @@ def rooms():
 
 
 @app.get("/api/rooms/{room}/messages")
-def room_messages(room: str, limit: int = 150):
+def room_messages(room: str, limit: int = 150, voter: str = ""):
     if room not in worker.ROOMS:
         raise HTTPException(404, "No such room.")
     found = db.rows("SELECT * FROM messages WHERE room=? ORDER BY id DESC LIMIT ?", (room, limit))[::-1]
     by_id = {m["id"]: m for m in found}
+    mine = {v["message_id"]: v["vote"] for v in db.rows("SELECT message_id, vote FROM votes WHERE voter=?", (voter[:64],))} if voter else {}
     for m in found:
+        m["my_vote"] = mine.get(m["id"], 0)
         m["meta"] = json.loads(m["meta"]) if m["meta"] else None
         parent = by_id.get(m["reply_to"]) or (db.row("SELECT author, body FROM messages WHERE id=?", (m["reply_to"],)) if m["reply_to"] else None)
         m["parent"] = {"author": parent["author"], "body": parent["body"][:140]} if parent else None
@@ -230,8 +242,44 @@ def room_messages(room: str, limit: int = 150):
     return {"messages": found, "inbox_pending": pending}
 
 
+# ---------- guards for visitors who are not on this machine (for example through a public tunnel) ----------
+
+ADMIN_POSTS = re.compile(r"^/api/(monitor/run|digest/run|watchers/run|search|ask|clusters/\d+/simulate-change|evals/\d+/rate)$")
+ADMIN_GETS = re.compile(r"^/(admin|evals|api/evals|api/hood)$")  # the admin page and the data behind its panels
+ASKS_PER_IP, ASKS_WINDOW, ASKS_GLOBAL_PER_HOUR, POSTS_PER_MINUTE = 10, 600, 120, 20
+_asks: dict[str, list[float]] = {}
+_posts: dict[str, list[float]] = {}
+
+
+def visitor_ip(request: Request) -> str | None:
+    """None for someone on this machine. A tunnel connects from localhost, so its forwarding headers count as outside."""
+    fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    host = request.client.host if request.client else ""
+    return None if host in ("127.0.0.1", "::1", "localhost") else host
+
+
+def _allow(log: dict[str, list[float]], key: str, limit: int, window: float) -> bool:
+    t = time.time()
+    hits = log[key] = [x for x in log.get(key, []) if t - x < window]
+    if len(hits) >= limit:
+        return False
+    hits.append(t)
+    return True
+
+
+@app.middleware("http")
+async def outside_guard(request: Request, call_next):
+    if request.method != "GET" and ADMIN_POSTS.match(request.url.path) and visitor_ip(request):
+        return JSONResponse({"detail": "Only available on the host machine."}, status_code=403)
+    if request.method == "GET" and ADMIN_GETS.match(request.url.path) and visitor_ip(request):
+        return JSONResponse({"detail": "Only available on the host machine."}, status_code=403)
+    return await call_next(request)
+
+
 @app.post("/api/rooms/{room}/messages")
-def post_message(room: str, body: Post):
+def post_message(room: str, body: Post, request: Request):
     if room not in worker.ROOMS:
         raise HTTPException(404, "No such room.")
     author = body.author.strip()[:40] or "Neighbor"
@@ -240,18 +288,65 @@ def post_message(room: str, body: Post):
         raise HTTPException(400, "Write a message.")
     if author.lower().lstrip("@") in ("tlanta", "atlanta"):
         raise HTTPException(400, "That name is taken by the agent.")
+    ip = visitor_ip(request)
+    parent = db.row("SELECT is_agent FROM messages WHERE id=?", (body.reply_to,)) if body.reply_to else None
+    asks_agent = bool(worker.MENTION.search(text) or (parent and parent["is_agent"]))
+    if ip:
+        if not _allow(_posts, ip, POSTS_PER_MINUTE, 60):
+            raise HTTPException(429, "Slow down a little. Try again in a minute.")
+        if asks_agent and not (_allow(_asks, ip, ASKS_PER_IP, ASKS_WINDOW) and _allow(_asks, "*", ASKS_GLOBAL_PER_HOUR, 3600)):
+            raise HTTPException(429, f"@tlanta takes {ASKS_PER_IP} questions per person every {ASKS_WINDOW // 60} minutes. Try again soon.")
     mid = db.post_message(room, author, text, body.reply_to)
     # a mention, or a reply to one of @tlanta's messages that mentions it, goes to the agent's inbox
-    parent = db.row("SELECT is_agent FROM messages WHERE id=?", (body.reply_to,)) if body.reply_to else None
-    if worker.MENTION.search(text) or (parent and parent["is_agent"]):
+    if asks_agent:
         worker.enqueue(mid, room)
     return {"id": mid}
 
 
 @app.post("/api/messages/{message_id}/vote")
-def vote(message_id: int, up: bool = True):
-    db.execute(f"UPDATE messages SET {'up' if up else 'down'}={'up' if up else 'down'}+1 WHERE id=? AND is_agent=1", (message_id,))
-    return db.row("SELECT up, down FROM messages WHERE id=?", (message_id,))
+def vote(message_id: int, request: Request, up: bool = True, voter: str = ""):
+    """One vote per person per answer. Pressing the same thumb again takes it back; the other thumb replaces it."""
+    m = db.row("SELECT meta FROM messages WHERE id=? AND is_agent=1", (message_id,))
+    if not m:
+        raise HTTPException(404, "No such answer.")
+    who = voter.strip()[:64] or f"ip-{visitor_ip(request) or 'host'}"
+    want = 1 if up else -1
+    had = db.row("SELECT vote FROM votes WHERE message_id=? AND voter=?", (message_id, who))
+    if had and had["vote"] == want:
+        db.execute("DELETE FROM votes WHERE message_id=? AND voter=?", (message_id, who))
+        want = 0
+    else:
+        db.execute("INSERT OR REPLACE INTO votes (message_id, voter, vote, created_at) VALUES (?,?,?,?)", (message_id, who, want, db.now()))
+    n = db.row("SELECT COALESCE(SUM(vote=1),0) up, COALESCE(SUM(vote=-1),0) down FROM votes WHERE message_id=?", (message_id,))
+    db.execute("UPDATE messages SET up=?, down=? WHERE id=?", (n["up"], n["down"], message_id))
+    # more thumbs down than up: stop reusing the saved answer, so the next ask searches the web again
+    cid = (json.loads(m["meta"]) if m["meta"] else {}).get("cluster_id")
+    if cid and n["down"] > n["up"]:
+        db.execute("UPDATE clusters SET stale=1, stale_reason=? WHERE id=? AND stale=0", ("Voted down by residents", cid))
+    elif cid:  # the thumbs down were taken back: the saved answer can be reused again
+        db.execute("UPDATE clusters SET stale=0, stale_reason=NULL WHERE id=? AND stale_reason=?", (cid, "Voted down by residents"))
+    return {"up": n["up"], "down": n["down"], "mine": want}
+
+
+class Reason(BaseModel):
+    reason: str
+
+
+@app.post("/api/messages/{message_id}/reason")
+def vote_reason(message_id: int, body: Reason):
+    """Optional free text after a thumbs down: what was wrong with the answer."""
+    m = db.row("SELECT meta FROM messages WHERE id=? AND is_agent=1", (message_id,))
+    if not m:
+        raise HTTPException(404, "No such answer.")
+    text = body.reason.strip()[:1000]
+    if not text:
+        raise HTTPException(400, "Write what was wrong.")
+    meta = json.loads(m["meta"]) if m["meta"] else {}
+    db.execute(
+        "INSERT INTO vote_reasons (message_id, cluster_id, question, reason, created_at) VALUES (?,?,?,?,?)",
+        (message_id, meta.get("cluster_id"), meta.get("question"), text, db.now()),
+    )
+    return {"ok": True}
 
 
 @app.get("/api/hood")
@@ -326,7 +421,16 @@ def evals():
     rated = [e for e in items if e["human"]]
     scope = db.rows("SELECT * FROM answer_evals ORDER BY id DESC LIMIT 40")
     sj = [s for s in scope if s["in_scope"] is not None]
+    downvoted = db.rows("SELECT id, room, meta, up, down FROM messages WHERE is_agent=1 AND down>0 ORDER BY id DESC LIMIT 30")
+    for d in downvoted:
+        meta = json.loads(d.pop("meta")) if d["meta"] else {}
+        d["question"], d["cluster_id"] = meta.get("question"), meta.get("cluster_id")
+        d["reasons"] = [r["reason"] for r in db.rows("SELECT reason FROM vote_reasons WHERE message_id=? ORDER BY id", (d["id"],))]
+        cl = db.row("SELECT stale, updated_at FROM clusters WHERE id=?", (d["cluster_id"],)) if d["cluster_id"] else None
+        d["state"] = "no saved answer" if not cl else "searches again on the next ask" if cl["stale"] else "replaced by a new search"
     return {
+        "downvoted": downvoted,
+        "reasons": db.rows("SELECT * FROM vote_reasons ORDER BY id DESC LIMIT 40"),
         "scope": scope, "scope_judged": len(sj), "scope_ok": sum(s["in_scope"] for s in sj),
         "items": items,
         "judged": len(judged),
@@ -356,6 +460,13 @@ def watcher_run(body: Watch):
 
 @app.get("/")
 def index():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/admin")
+@app.get("/evals")
+def admin_page():
+    """Trending, Under the hood and Evals as one full page. The guard refuses it to anyone who is not on the host machine."""
     return FileResponse(STATIC / "index.html")
 
 
